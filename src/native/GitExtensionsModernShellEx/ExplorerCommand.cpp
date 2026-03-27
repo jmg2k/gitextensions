@@ -2,6 +2,7 @@
 
 #include "ExplorerCommand.h"
 #include "SelectionContext.h"
+#include "ShellMenuConfig.h"
 #include <type_traits>
 
 using Microsoft::WRL::ComPtr;
@@ -222,17 +223,31 @@ GitExtensionsRootCommand::GitExtensionsRootCommand(
     : ExplorerCommandBase(sitePathStorage),
     m_sitePathStorage(std::move(sitePathStorage))
 {
+    const ShellMenuConfig config = ShellMenuConfig::Load();
+
     for (const auto& definition : GetCommandDefinitions())
     {
+        if (!config.IsEnabled(definition.Id)) continue;
+
         if (GitExtensionsSubCommandPtr command =
             Make<GitExtensionsSubCommand>(definition, m_sitePathStorage))
-            m_subCommands.push_back(command);
+        {
+            if (config.GetVisibility(definition.Id) == CommandVisibility::Root)
+                m_rootCommands.push_back(command);
+            else
+                m_subCommands.push_back(command);
+        }
     }
 }
 
 GitExCommand GitExtensionsRootCommand::CommandId() const
 {
     return GitExCommand::Browse;
+}
+
+const std::vector<GitExtensionsSubCommandPtr>& GitExtensionsRootCommand::RootLevelCommands() const
+{
+    return m_rootCommands;
 }
 
 HRESULT GitExtensionsRootCommand::Invoke(
@@ -321,8 +336,8 @@ HRESULT CommandEnumerator::Next(
     ULONG fetched = 0;
     while (fetched < celt && m_index < m_commands.size())
     {
-        const auto& command = m_commands[m_index++];
-        if (command)
+        m_index++;
+        if (const auto& command = m_commands[m_index])
         {
             command->AddRef();
             pUICommand[fetched] = command.Get();

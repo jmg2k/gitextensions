@@ -91,6 +91,7 @@
     <ClInclude Include="ExplorerCommand.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="SelectionContext.h" />
+    <ClInclude Include="ShellMenuConfig.h" />
     <ClInclude Include="pch.h" />
   </ItemGroup>
   <ItemGroup>
@@ -99,6 +100,7 @@
     <ClCompile Include="ModernShellEx.cpp" />
     <ClCompile Include="RegistrationUtils.cpp" />
     <ClCompile Include="SelectionContext.cpp" />
+    <ClCompile Include="ShellMenuConfig.cpp" />
     <ClCompile Include="pch.cpp">
       <PrecompiledHeader>Create</PrecompiledHeader>
     </ClCompile>

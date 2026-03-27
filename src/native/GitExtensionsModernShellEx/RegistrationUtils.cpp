@@ -11,14 +11,41 @@ using namespace winrt::Windows::Management::Deployment;
 
 namespace
 {
-    std::wstring g_lastRegistrationError;
-    std::mutex g_registrationErrorMutex;
+    class RegistrationErrorStore
+    {
+    public:
+        static RegistrationErrorStore& Instance()
+        {
+            static RegistrationErrorStore instance;
+            return instance;
+        }
+
+        void SetLastError(std::wstring_view msg)
+        {
+            std::scoped_lock lock(m_mutex);
+            m_last = msg;
+        }
+
+        const wchar_t* GetLastError() const
+        {
+            std::scoped_lock lock(m_mutex);
+            return m_last.c_str();
+        }
+
+    private:
+        RegistrationErrorStore() = default;
+        ~RegistrationErrorStore() = default;
+        RegistrationErrorStore(const RegistrationErrorStore&) = delete;
+        RegistrationErrorStore& operator=(const RegistrationErrorStore&) = delete;
+
+        mutable std::mutex m_mutex;
+        std::wstring m_last;
+    };
 
     void SetLastErrorMessage(
         std::wstring_view msg)
     {
-        std::scoped_lock lock(g_registrationErrorMutex);
-        g_lastRegistrationError = msg;
+        RegistrationErrorStore::Instance().SetLastError(msg);
     }
 
     void SetLastErrorFromException(
@@ -191,6 +218,5 @@ STDAPI UnregisterExtension(
 
 STDAPI_(const wchar_t*) GetLastRegistrationError()
 {
-    std::scoped_lock lock(g_registrationErrorMutex);
-    return g_lastRegistrationError.c_str();
+    return RegistrationErrorStore::Instance().GetLastError();
 }

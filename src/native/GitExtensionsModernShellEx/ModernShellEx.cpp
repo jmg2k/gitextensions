@@ -18,7 +18,7 @@ class GitExtensionsClassFactory final
 {
 public:
     GitExtensionsClassFactory() = default;
-    ~GitExtensionsClassFactory() = default;
+    ~GitExtensionsClassFactory() override = default;
 
     GitExtensionsClassFactory(const GitExtensionsClassFactory&) = delete;
     GitExtensionsClassFactory& operator=(const GitExtensionsClassFactory&) = delete;
@@ -42,9 +42,9 @@ public:
 
     IFACEMETHODIMP LockServer(const BOOL fLock) override
     {
-        auto& module = Microsoft::WRL::Module<Microsoft::WRL::InProc>::GetModule();
-        if (fLock) module.IncrementObjectCount();
-        else module.DecrementObjectCount();
+        auto& provider = Microsoft::WRL::Module<Microsoft::WRL::InProc>::GetModule();
+        if (fLock) provider.IncrementObjectCount();
+        else provider.DecrementObjectCount();
 
         return S_OK;
     }
