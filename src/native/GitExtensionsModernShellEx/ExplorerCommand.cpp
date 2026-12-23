@@ -231,23 +231,13 @@ GitExtensionsRootCommand::GitExtensionsRootCommand(
 
         if (GitExtensionsSubCommandPtr command =
             Make<GitExtensionsSubCommand>(definition, m_sitePathStorage))
-        {
-            if (config.GetVisibility(definition.Id) == CommandVisibility::Root)
-                m_rootCommands.push_back(command);
-            else
-                m_subCommands.push_back(command);
-        }
+            m_subCommands.push_back(command);
     }
 }
 
 GitExCommand GitExtensionsRootCommand::CommandId() const
 {
     return GitExCommand::Browse;
-}
-
-const std::vector<GitExtensionsSubCommandPtr>& GitExtensionsRootCommand::RootLevelCommands() const
-{
-    return m_rootCommands;
 }
 
 HRESULT GitExtensionsRootCommand::Invoke(

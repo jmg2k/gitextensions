@@ -131,9 +131,6 @@ public:
     IFACEMETHODIMP SetSite(
         IUnknown* site) override;
 
-    /// <summary>Returns the commands configured to appear at the context menu root level.</summary>
-    const std::vector<GitExtensionsSubCommandPtr>& RootLevelCommands() const;
-
 protected:
     const CommandDefinition& Definition() const override;
 
@@ -142,7 +139,6 @@ private:
         std::shared_ptr<std::wstring> sitePathStorage);
 
     std::vector<GitExtensionsSubCommandPtr> m_subCommands;
-    std::vector<GitExtensionsSubCommandPtr> m_rootCommands;
     std::shared_ptr<std::wstring> m_sitePathStorage;
 };
 

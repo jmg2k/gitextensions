@@ -15,8 +15,13 @@ public partial class ShellExtensionSettingsPage : SettingsPageWithHeader
     private readonly TranslationString _menuHelp = new(@"* Checked: at top level for direct access
 * Intermediate: in a cascaded context menu
 * Unchecked: not added to the menu");
+    private readonly TranslationString _modernMenuHelp = new(@"* Intermediate: in the Git Extensions menu
+* Unchecked: not added to the menu
+
+The Windows 11 context menu does not support entries at top level.");
 
     private bool _isLoading = false;
+    private bool _isModernExtension = false;
     public ShellExtensionSettingsPage(IServiceProvider serviceProvider)
         : base(serviceProvider)
     {
@@ -27,7 +32,7 @@ public partial class ShellExtensionSettingsPage : SettingsPageWithHeader
         // when the dock is set in the designer it causes weird visual artifacts in scaled Windows environments
         _NO_TRANSLATE_chlMenuEntries.Dock = DockStyle.Fill;
 
-        toolTip1.SetToolTip(menuHelp, _menuHelp.Text);
+        UpdateMenuHelp();
     }
 
     protected override void SettingsToPage()
@@ -38,7 +43,7 @@ public partial class ShellExtensionSettingsPage : SettingsPageWithHeader
             switch (AppSettings.CascadeShellMenuItems[i])
             {
                 case Checked_InMenu:
-                    _NO_TRANSLATE_chlMenuEntries.SetItemCheckState(i, CheckState.Checked);
+                    _NO_TRANSLATE_chlMenuEntries.SetItemCheckState(i, _isModernExtension ? CheckState.Indeterminate : CheckState.Checked);
                     break;
                 case Indeterminate_InSubMenu:
                     _NO_TRANSLATE_chlMenuEntries.SetItemCheckState(i, CheckState.Indeterminate);
@@ -67,7 +72,9 @@ public partial class ShellExtensionSettingsPage : SettingsPageWithHeader
             switch (_NO_TRANSLATE_chlMenuEntries.GetItemCheckState(i))
             {
                 case CheckState.Indeterminate:
-                    l_CascadeShellMenuItems += Indeterminate_InSubMenu;
+                    // Keep a stored top level choice for the classic context menu
+                    bool keepTopLevel = _isModernExtension && AppSettings.CascadeShellMenuItems.ElementAtOrDefault(i) == Checked_InMenu;
+                    l_CascadeShellMenuItems += keepTopLevel ? Checked_InMenu : Indeterminate_InSubMenu;
                     break;
                 case CheckState.Checked:
                     l_CascadeShellMenuItems += Checked_InMenu;
@@ -212,7 +219,39 @@ public partial class ShellExtensionSettingsPage : SettingsPageWithHeader
         bool legacyRegistered = ShellExtensionManager.IsRegistered();
         bool modernRegistered = ModernShellExtensionManager.IsRegistered();
         RegisterButton.Enabled = !(legacyRegistered || modernRegistered);
+
+        if (_isModernExtension != modernRegistered)
+        {
+            _isModernExtension = modernRegistered;
+            ApplyExtensionKind();
+        }
     }
+
+    private void ApplyExtensionKind()
+    {
+        UpdateMenuHelp();
+
+        _isLoading = true;
+        for (int i = 0; i < _NO_TRANSLATE_chlMenuEntries.Items.Count; i++)
+        {
+            CheckState state = _NO_TRANSLATE_chlMenuEntries.GetItemCheckState(i);
+            if (_isModernExtension && state == CheckState.Checked)
+            {
+                _NO_TRANSLATE_chlMenuEntries.SetItemCheckState(i, CheckState.Indeterminate);
+            }
+            else if (!_isModernExtension && state == CheckState.Indeterminate
+                && AppSettings.CascadeShellMenuItems.ElementAtOrDefault(i) == Checked_InMenu)
+            {
+                _NO_TRANSLATE_chlMenuEntries.SetItemCheckState(i, CheckState.Checked);
+            }
+        }
+
+        _isLoading = false;
+        UpdatePreview();
+    }
+
+    private void UpdateMenuHelp()
+        => toolTip1.SetToolTip(menuHelp, _isModernExtension ? _modernMenuHelp.Text : _menuHelp.Text);
 
     private void chlMenuEntries_ItemCheck(object sender, ItemCheckEventArgs e)
     {
@@ -228,7 +267,7 @@ public partial class ShellExtensionSettingsPage : SettingsPageWithHeader
                 break;
 
             case CheckState.Indeterminate:
-                e.NewValue = CheckState.Checked;
+                e.NewValue = _isModernExtension ? CheckState.Unchecked : CheckState.Checked;
                 break;
 
             case CheckState.Unchecked:

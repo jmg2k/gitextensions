@@ -4,51 +4,26 @@
 #include "CommandInfo.h"
 
 /// <summary>
-///  Determines where a configured context menu command is displayed.
-/// </summary>
-enum class CommandVisibility : DWORD
-{
-    /// <summary>The command appears as a sub-item under the "Git Extensions" root entry (default).</summary>
-    SubMenu = 0,
-
-    /// <summary>The command appears directly at the context menu root instead of as a sub-item.</summary>
-    Root = 1,
-};
-
-/// <summary>
-///  Per-command configuration as read from the registry.
-/// </summary>
-struct CommandConfig
-{
-    bool Enabled;
-    CommandVisibility Visibility;
-};
-
-/// <summary>
-///  Reads the shell context menu configuration from the registry.
+///  Reads which commands the user wants to see in the shell context menu.
 /// </summary>
 /// <remarks>
-///  Settings are stored under:
-///    HKEY_CURRENT_USER\SOFTWARE\GitExtensions\ModernShellEx\Commands\&lt;verb&gt;
+///  Uses the setting shared with the legacy shell extension,
+///  HKEY_CURRENT_USER\SOFTWARE\GitExtensions, value CascadeShellMenuItems.
+///  It holds one character per <see cref="GitExCommand"/> in declaration order:
+///    '0' = top level, '1' = sub-menu, '2' = not shown.
 ///
-///  Per-command registry values:
-///    Enabled     REG_DWORD  1 = shown (default), 0 = hidden
-///    ShowAtRoot  REG_DWORD  0 = sub-menu (default), 1 = root level
-///
-///  If a command key or value is absent the default values above apply.
+///  The modern context menu only supports a single top level entry per application,
+///  so '0' is treated like '1'.
 /// </remarks>
 class ShellMenuConfig
 {
 public:
-    /// <summary>Loads the configuration from the registry. Missing keys or values use defaults.</summary>
+    /// <summary>Loads the configuration from the registry. Commands are shown by default.</summary>
     static ShellMenuConfig Load();
 
-    /// <summary>Returns <see langword="true"/> if the command should be displayed at all.</summary>
+    /// <summary>Returns <see langword="true"/> if the command should be displayed.</summary>
     bool IsEnabled(GitExCommand command) const;
 
-    /// <summary>Returns where the command should appear in the context menu.</summary>
-    CommandVisibility GetVisibility(GitExCommand command) const;
-
 private:
-    std::map<GitExCommand, CommandConfig> m_entries;
+    std::wstring m_menuItems;
 };
