@@ -1,194 +1,73 @@
-﻿using System.ComponentModel;
-using Newtonsoft.Json;
+﻿namespace GitCommands.Settings;
 
-namespace GitCommands.Settings;
-
-public static class Setting
+/// <summary>
+///  Concrete implementation of an <see cref="ISetting{T}"/> instance
+///  that stores immutable metadata and baked-in conversion functions for reading/writing string-based storage.
+/// </summary>
+/// <typeparam name="T">The type exposed to callers.</typeparam>
+public class Setting<T> : ISetting<T>
 {
-    public static ISetting<string> Create(SettingsPath settingsSource, string name, string? defaultValue)
+    private readonly SettingsPath _settingsSource;
+    private readonly Func<string, (bool success, T value)> _read;
+    private readonly Func<T, string?> _store;
+
+    /// <summary>
+    ///  Creates a setting with custom conversion between the stored string and the exposed type.
+    /// </summary>
+    /// <param name="settingsSource">The settings path to store the value under.</param>
+    /// <param name="name">The settings key name.</param>
+    /// <param name="defaultValue">The default value.</param>
+    /// <param name="read">
+    ///  Converts from the stored string to <typeparamref name="T"/>, returning a tuple
+    ///  of <c>(success, value)</c>. When <c>success</c> is <see langword="false"/>, the default is used.
+    /// </param>
+    /// <param name="store">Converts from <typeparamref name="T"/> to the stored string.</param>
+    public Setting(
+        SettingsPath settingsSource,
+        string name,
+        T defaultValue,
+        Func<string, (bool success, T value)> read,
+        Func<T, string?> store)
     {
-        return new SettingOf<string>(settingsSource, name, defaultValue ?? string.Empty);
+        _settingsSource = settingsSource;
+        Name = name;
+        Default = defaultValue;
+        _read = read;
+        _store = store;
     }
 
-    public static ISetting<T> Create<T>(SettingsPath settingsSource, string name, T defaultValue)
-        where T : struct
+    public string Name { get; }
+
+    public T Default { get; }
+
+    public T Value
     {
-        return new SettingOf<T>(settingsSource, name, defaultValue);
+        get
+        {
+            string? raw = _settingsSource.GetValue(Name);
+            if (raw is null)
+            {
+                return Default;
+            }
+
+            (bool success, T value) = _read(raw);
+            return success ? value : Default;
+        }
+
+        set
+        {
+            string? raw = value is null ? null : _store(value);
+            _settingsSource.SetValue(Name, raw);
+        }
     }
 
-    public static ISetting<T?> Create<T>(SettingsPath settingsSource, string name)
-        where T : struct
-    {
-        return new SettingOf<T?>(settingsSource, name);
-    }
+    public string FullPath => _settingsSource.PathFor(Name);
 
-    private sealed class SettingOf<T> : ISetting<T>
-    {
-        /// <inheritdoc />
-        public event EventHandler? Updated;
+    public override string ToString() => Value?.ToString() ?? "";
 
-        public SettingOf(SettingsPath settingsSource, string name, T? defaultValue = default)
-        {
-            SettingsSource = settingsSource;
-            Name = name;
-            Default = defaultValue;
-        }
-
-        /// <inheritdoc />
-        public SettingsPath SettingsSource { get; }
-
-        /// <inheritdoc />
-        public string Name { get; }
-
-        /// <inheritdoc />
-        public T? Default { get; }
-
-        /// <inheritdoc />
-        public T? Value
-        {
-            get
-            {
-                object storedValue = GetValue(Name);
-
-                if (default(T) is null)
-                {
-                    if (Type.GetTypeCode(typeof(T)) != TypeCode.String)
-                    {
-                        return (T?)storedValue!;
-                    }
-                }
-
-                if (storedValue is null)
-                {
-                    return Default;
-                }
-
-                return (T)storedValue;
-            }
-
-            set
-            {
-                object storedValue = GetValue(Name);
-
-                if (Type.GetTypeCode(typeof(T)) == TypeCode.String)
-                {
-                    if (storedValue?.Equals((object?)value ?? string.Empty) ?? false)
-                    {
-                        return;
-                    }
-                }
-                else
-                {
-                    if (storedValue?.Equals(value) ?? ((default(T) is null) && (value is null)))
-                    {
-                        return;
-                    }
-                }
-
-                if (Type.GetTypeCode(typeof(T)) == TypeCode.String)
-                {
-                    SetValue(Name, (object?)value ?? string.Empty);
-                }
-                else
-                {
-                    SetValue(Name, value);
-                }
-
-                Updated?.Invoke(this, EventArgs.Empty);
-            }
-        }
-
-        /// <inheritdoc />
-        public bool IsUnset
-        {
-            get
-            {
-                if (default(T) is null)
-                {
-                    if (Type.GetTypeCode(typeof(T)) != TypeCode.String)
-                    {
-                        return false;
-                    }
-                }
-
-                object storedValue = GetValue(Name);
-
-                return storedValue is null;
-            }
-        }
-
-        /// <inheritdoc />
-        public string FullPath => SettingsSource.PathFor(Name);
-
-        private object? GetValue(string name)
-        {
-            string? stringValue = SettingsSource.GetValue(name);
-            if (stringValue is null)
-            {
-                return null;
-            }
-
-            Type type = typeof(T);
-            Type underlyingType = Nullable.GetUnderlyingType(type) ?? type;
-
-            switch (Type.GetTypeCode(underlyingType))
-            {
-                case TypeCode.String:
-                    return stringValue;
-                case TypeCode.Object:
-                    try
-                    {
-                        return JsonConvert
-                            .DeserializeObject<T>(stringValue);
-                    }
-                    catch
-                    {
-                        return null;
-                    }
-
-                default:
-                    TypeConverter converter = TypeDescriptor
-                        .GetConverter(underlyingType);
-
-                    try
-                    {
-                        return converter
-                            .ConvertFromInvariantString(stringValue);
-                    }
-                    catch
-                    {
-                        return null;
-                    }
-            }
-        }
-
-        private void SetValue(string name, object? value)
-        {
-            string? stringValue;
-
-            Type type = typeof(T);
-            Type underlyingType = Nullable
-                .GetUnderlyingType(type) ?? type;
-
-            switch (Type.GetTypeCode(underlyingType))
-            {
-                case TypeCode.String:
-                    stringValue = (string?)value;
-                    break;
-                case TypeCode.Object:
-                    stringValue = JsonConvert
-                        .SerializeObject(value);
-                    break;
-                default:
-                    TypeConverter converter = TypeDescriptor
-                        .GetConverter(underlyingType);
-
-                    stringValue = converter
-                        .ConvertToInvariantString(value);
-                    break;
-            }
-
-            SettingsSource.SetValue(name, stringValue);
-        }
-    }
+    /// <summary>
+    ///  Implicit conversion for direct get-access to the <see cref="Setting{T}.Value"/> property.
+    /// </summary>
+    /// <param name="setting">The <see cref="Setting{T}"/> whose value is returned as conversion result.</param>
+    public static implicit operator T(Setting<T> setting) => setting.Value;
 }

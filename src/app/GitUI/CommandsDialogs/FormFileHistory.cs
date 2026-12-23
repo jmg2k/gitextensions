@@ -28,6 +28,7 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
     private readonly IFullPathResolver _fullPathResolver;
     private readonly CancellationTokenSequence _customDiffToolsSequence = new();
     private readonly CancellationTokenSequence _viewChangesSequence = new();
+    private readonly SplitterManager _splitterManager = new(new AppSettingsPath("FormFileHistory"));
 
     private BuildReportTabPageExtension? _buildReportTabPageExtension;
     private string? _commitInfoTabPageText;
@@ -78,7 +79,7 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
 
         Blame.ConfigureRepositoryHostPlugin(PluginRegistry.TryGetGitHosterForModule(Module));
 
-        RevisionGrid.SelectedId = revision?.ObjectId;
+        RevisionGrid.SelectedId = revision is null ? default : revision.ObjectId;
         RevisionGrid.ShowBuildServerInfo = true;
         RevisionGrid.FilePathByObjectId = [];
 
@@ -181,6 +182,19 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
         base.Dispose(disposing);
     }
 
+    protected override void OnLoad(EventArgs e)
+    {
+        Blame.InitSplitterManager(new NestedSplitterManager(_splitterManager, Name));
+        _splitterManager.RestoreSplitters();
+        base.OnLoad(e);
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        _splitterManager.SaveSplitters();
+        base.OnFormClosing(e);
+    }
+
     protected override void OnRuntimeLoad(EventArgs e)
     {
         base.OnRuntimeLoad(e);
@@ -203,8 +217,8 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
     {
         List<CustomDiffMergeTool> menus =
         [
-            new(openWithDifftoolToolStripMenuItem, OpenWithDifftoolToolStripMenuItem_Click),
-            new(diffToolRemoteLocalStripMenuItem, diffToolRemoteLocalStripMenuItem_Click),
+            new(openWithDifftoolToolStripMenuItem, OpenWithDifftoolToolStripMenuItem_Click!),
+            new(diffToolRemoteLocalStripMenuItem, diffToolRemoteLocalStripMenuItem_Click!),
         ];
 
         new CustomDiffMergeToolProvider().LoadCustomDiffMergeTools(Module, menus, components, isDiff: true, cancellationToken: _customDiffToolsSequence.Next());
@@ -229,12 +243,12 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
             return null;
         }
 
-        ObjectId? objectId = rev.IsArtificial ? RevisionGrid.CurrentCheckout : rev.ObjectId;
+        ObjectId objectId = rev.IsArtificial ? RevisionGrid.CurrentCheckout : rev.ObjectId;
 
         return RevisionGrid.GetRevisionFileName(FileName, objectId);
     }
 
-    private void FileChangesSelectionChanged(object sender, EventArgs e)
+    private void FileChangesSelectionChanged(object? sender, EventArgs e)
     {
         UpdateSelectedFileViewers();
     }
@@ -270,7 +284,7 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
         bool isFolder = fileName.EndsWith('/');
         bool fileAvailable
             = !isFolder && (revision.IsArtificial ? File.Exists(fileName)
-            : Module.GetFileBlobHash(fileName, revision.ObjectId) is not null);
+            : !Module.GetFileBlobHash(fileName, revision.ObjectId).IsZero);
 
         SetTitle(alternativeFileName: fileName);
 
@@ -279,7 +293,7 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
             = _commitInfoTabPageText
             + (isFolder || fileAvailable ? "" : string.Format(_fileNotFound.Text, fileName.Quote()));
 
-        TabPage preferredTab = null;
+        TabPage? preferredTab = null;
         if (revision.IsArtificial)
         {
             CommitInfoTabPage.Parent = null;
@@ -362,8 +376,9 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
             };
             CancellationToken cancellationToken = _viewChangesSequence.Next();
             View.GetUpdateTreeId(file, revision.ObjectId, cancellationToken);
-            FileStatusItem item = new(firstRev: selectedRevisions.Count > 1 ? selectedRevisions[^1] : null,
-                secondRev: selectedRevisions.Count > 0 ? selectedRevisions[0] : null,
+            FileStatusItem item = new(
+                firstRev: selectedRevisions.Count > 1 ? selectedRevisions[^1] : null,
+                secondRev: selectedRevisions.Count > 0 ? selectedRevisions[0] : null!,
                 file);
             _ = Diff.ViewChangesAsync(item, defaultText: TranslatedStrings.NoChanges, cancellationToken: cancellationToken);
         }
@@ -387,24 +402,24 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
         RevisionGrid.ViewSelectedRevisions();
     }
 
-    private void OpenWithDifftoolToolStripMenuItem_Click(object sender, EventArgs e)
+    private void OpenWithDifftoolToolStripMenuItem_Click(object? sender, EventArgs e)
     {
         OpenFilesWithDiffTool(RevisionDiffKind.DiffAB, sender);
     }
 
-    private void OpenFilesWithDiffTool(RevisionDiffKind diffKind, object sender)
+    private void OpenFilesWithDiffTool(RevisionDiffKind diffKind, object? sender)
     {
-        ToolStripMenuItem item = sender as ToolStripMenuItem;
+        ToolStripMenuItem? item = sender as ToolStripMenuItem;
         if (item?.DropDownItems != null)
         {
             // "main menu" clicked, cancel dropdown manually, invoke default mergetool
             item.HideDropDown();
-            item.Owner.Hide();
+            item.Owner?.Hide();
         }
 
-        string toolName = item?.Tag as string;
+        string? toolName = item?.Tag as string;
         IReadOnlyList<GitRevision> selectedRevisions = RevisionGrid.GetSelectedRevisions();
-        string orgFileName = selectedRevisions.Count != 0
+        string? orgFileName = selectedRevisions.Count != 0
             ? GetFileNameForRevision(selectedRevisions[0])
             : null;
 
@@ -448,7 +463,7 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
 
     private void followFileHistoryToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.FollowRenamesInFileHistory = !AppSettings.FollowRenamesInFileHistory;
+        AppSettings.FollowRenamesInFileHistory.Value = !AppSettings.FollowRenamesInFileHistory;
         UpdateFollowHistoryMenuItems();
 
         LoadFileHistory();
@@ -473,7 +488,7 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
 
     private void ToggleSimplifyMergesFlag()
     {
-        AppSettings.SimplifyMergesInFileHistory = !AppSettings.SimplifyMergesInFileHistory;
+        AppSettings.SimplifyMergesInFileHistory.Value = !AppSettings.SimplifyMergesInFileHistory;
         simplifyMergesToolStripMenuItem.Checked = AppSettings.SimplifyMergesInFileHistory;
 
         if (AppSettings.FullHistoryInFileHistory)
@@ -484,7 +499,7 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
 
     private void ToggleFullHistoryFlag()
     {
-        AppSettings.FullHistoryInFileHistory = !AppSettings.FullHistoryInFileHistory;
+        AppSettings.FullHistoryInFileHistory.Value = !AppSettings.FullHistoryInFileHistory;
         showFullHistoryToolStripMenuItem.Checked = AppSettings.FullHistoryInFileHistory;
 
         simplifyMergesToolStripMenuItem.Enabled = AppSettings.FullHistoryInFileHistory;
@@ -526,7 +541,7 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
             selectedRevisions.Count >= 1 && !selectedRevisions[0].IsArtificial;
     }
 
-    private void diffToolRemoteLocalStripMenuItem_Click(object sender, EventArgs e)
+    private void diffToolRemoteLocalStripMenuItem_Click(object? sender, EventArgs e)
     {
         OpenFilesWithDiffTool(RevisionDiffKind.DiffBLocal, sender);
     }
@@ -538,13 +553,13 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
 
     private void loadHistoryOnShowToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.LoadFileHistoryOnShow = !AppSettings.LoadFileHistoryOnShow;
+        AppSettings.LoadFileHistoryOnShow.Value = !AppSettings.LoadFileHistoryOnShow;
         loadHistoryOnShowToolStripMenuItem.Checked = AppSettings.LoadFileHistoryOnShow;
     }
 
     private void loadBlameOnShowToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.LoadBlameOnShow = !AppSettings.LoadBlameOnShow;
+        AppSettings.LoadBlameOnShow.Value = !AppSettings.LoadBlameOnShow;
         loadBlameOnShowToolStripMenuItem.Checked = AppSettings.LoadBlameOnShow;
     }
 
@@ -553,7 +568,7 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
         if (e.Command == "gotocommit")
         {
             Validates.NotNull(e.Data);
-            if (Module.TryResolvePartialCommitId(e.Data, out ObjectId? commitId))
+            if (Module.TryResolvePartialCommitId(e.Data, out ObjectId commitId))
             {
                 if (!RevisionGrid.SetSelectedRevision(commitId))
                 {
@@ -585,28 +600,28 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
 
     private void followFileHistoryRenamesToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.FollowRenamesInFileHistoryExactOnly = !AppSettings.FollowRenamesInFileHistoryExactOnly;
+        AppSettings.FollowRenamesInFileHistoryExactOnly.Value = !AppSettings.FollowRenamesInFileHistoryExactOnly;
         UpdateFollowHistoryMenuItems();
         LoadFileHistory();
     }
 
     private void ignoreWhitespaceToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.IgnoreWhitespaceOnBlame = !AppSettings.IgnoreWhitespaceOnBlame;
+        AppSettings.IgnoreWhitespaceOnBlame.Value = !AppSettings.IgnoreWhitespaceOnBlame;
         ignoreWhitespaceToolStripMenuItem.Checked = AppSettings.IgnoreWhitespaceOnBlame;
         UpdateSelectedFileViewers(true);
     }
 
     private void detectMoveAndCopyInAllFilesToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.DetectCopyInAllOnBlame = !AppSettings.DetectCopyInAllOnBlame;
+        AppSettings.DetectCopyInAllOnBlame.Value = !AppSettings.DetectCopyInAllOnBlame;
         detectMoveAndCopyInAllFilesToolStripMenuItem.Checked = AppSettings.DetectCopyInAllOnBlame;
         UpdateSelectedFileViewers(true);
     }
 
     private void detectMoveAndCopyInThisFileToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.DetectCopyInFileOnBlame = !AppSettings.DetectCopyInFileOnBlame;
+        AppSettings.DetectCopyInFileOnBlame.Value = !AppSettings.DetectCopyInFileOnBlame;
         detectMoveAndCopyInThisFileToolStripMenuItem.Checked = AppSettings.DetectCopyInFileOnBlame;
         UpdateSelectedFileViewers(true);
     }
@@ -629,20 +644,20 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
 
     private void displayAuthorFirstToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.BlameDisplayAuthorFirst = !AppSettings.BlameDisplayAuthorFirst;
+        AppSettings.BlameDisplayAuthorFirst.Value = !AppSettings.BlameDisplayAuthorFirst;
         displayAuthorFirstToolStripMenuItem.Checked = AppSettings.BlameDisplayAuthorFirst;
         UpdateSelectedFileViewers(true);
     }
 
     private void showAuthorToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.BlameShowAuthor = !AppSettings.BlameShowAuthor;
+        AppSettings.BlameShowAuthor.Value = !AppSettings.BlameShowAuthor;
         showAuthorToolStripMenuItem.Checked = AppSettings.BlameShowAuthor;
 
         if (!AppSettings.BlameShowAuthor)
         {
             showAuthorDateToolStripMenuItem.Checked = true;
-            AppSettings.BlameShowAuthorDate = true;
+            AppSettings.BlameShowAuthorDate.Value = true;
         }
 
         UpdateSelectedFileViewers(true);
@@ -650,7 +665,7 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
 
     private void showAuthorDateToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.BlameShowAuthorDate = !AppSettings.BlameShowAuthorDate;
+        AppSettings.BlameShowAuthorDate.Value = !AppSettings.BlameShowAuthorDate;
         showAuthorDateToolStripMenuItem.Checked = AppSettings.BlameShowAuthorDate;
 
         showAuthorTimeToolStripMenuItem.Enabled = AppSettings.BlameShowAuthorDate;
@@ -658,7 +673,7 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
         if (!AppSettings.BlameShowAuthorDate)
         {
             showAuthorToolStripMenuItem.Checked = true;
-            AppSettings.BlameShowAuthor = true;
+            AppSettings.BlameShowAuthor.Value = true;
         }
 
         UpdateSelectedFileViewers(true);
@@ -666,14 +681,14 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
 
     private void showAuthorTimeToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.BlameShowAuthorTime = !AppSettings.BlameShowAuthorTime;
+        AppSettings.BlameShowAuthorTime.Value = !AppSettings.BlameShowAuthorTime;
         showAuthorTimeToolStripMenuItem.Checked = AppSettings.BlameShowAuthorTime;
         UpdateSelectedFileViewers(true);
     }
 
     private void showLineNumbersToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.BlameShowLineNumbers = !AppSettings.BlameShowLineNumbers;
+        AppSettings.BlameShowLineNumbers.Value = !AppSettings.BlameShowLineNumbers;
         showLineNumbersToolStripMenuItem.Checked = AppSettings.BlameShowLineNumbers;
         Blame.UpdateShowLineNumbers();
         UpdateSelectedFileViewers(true);
@@ -681,14 +696,14 @@ public sealed partial class FormFileHistory : GitModuleForm, IRevisionGridFileUp
 
     private void showOriginalFilePathToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.BlameShowOriginalFilePath = !AppSettings.BlameShowOriginalFilePath;
+        AppSettings.BlameShowOriginalFilePath.Value = !AppSettings.BlameShowOriginalFilePath;
         showOriginalFilePathToolStripMenuItem.Checked = AppSettings.BlameShowOriginalFilePath;
         UpdateSelectedFileViewers(true);
     }
 
     private void showAuthorAvatarToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.BlameShowAuthorAvatar = !AppSettings.BlameShowAuthorAvatar;
+        AppSettings.BlameShowAuthorAvatar.Value = !AppSettings.BlameShowAuthorAvatar;
         showAuthorAvatarToolStripMenuItem.Checked = AppSettings.BlameShowAuthorAvatar;
         UpdateSelectedFileViewers(true);
     }

@@ -1,6 +1,4 @@
-﻿#nullable enable
-
-using System.Collections.Specialized;
+﻿using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Reactive.Linq;
@@ -48,7 +46,6 @@ public sealed partial class FileStatusList : GitModuleControl
     private readonly ToolStripItem _sortBySeparator = new ToolStripSeparator();
     private readonly SolidBrush _inactiveSelectionHighlightBrush = new(AppColor.InactiveSelectionHighlight.GetThemeColor());
     private readonly SolidBrush _backgroundBrush = new(AppColor.PanelBackground.GetThemeColor());
-
     private GitItemStatus? _nextItemToSelect = null;
     private bool _enableSelectedIndexChangeEvent = true;
     private bool _flatList = false;
@@ -100,8 +97,8 @@ public sealed partial class FileStatusList : GitModuleControl
                 ? [relativePath.Value]
                 : SelectedItems.Select(fsi => fsi.Item.Name));
         tsmiFilterFileInGrid.Text = TranslatedStrings.FilterFileInGrid;
-        tsmiShowFindInCommitFilesGitGrep.Checked = AppSettings.ShowFindInCommitFilesGitGrep.Value;
-        SetFindInCommitFilesGitGrepVisibility(AppSettings.ShowFindInCommitFilesGitGrep.Value);
+        tsmiShowFindInCommitFilesGitGrep.Checked = AppSettings.ShowFindInCommitFilesGitGrep;
+        SetFindInCommitFilesGitGrepVisibility(AppSettings.ShowFindInCommitFilesGitGrep);
 
         CreateTreeContextMenuItems();
         _NO_TRANSLATE_openSubmoduleMenuItem = CreateOpenSubmoduleMenuItem();
@@ -312,14 +309,18 @@ public sealed partial class FileStatusList : GitModuleControl
         // Show/hide the search box if settings are changed
         void UICommands_PostSettings(object? sender, GitUIPostActionEventArgs? e)
         {
-            if (CanUseFindInCommitFilesGitGrep && Visible)
+            if (Visible)
             {
-                BeginInvoke(() => SetFindInCommitFilesGitGrepVisibility(AppSettings.ShowFindInCommitFilesGitGrep.Value));
+                this.InvokeAndForget(() =>
+                {
+                    InitializeContextMenuAndToolbar();
+                    SetFindInCommitFilesGitGrepVisibility(AppSettings.ShowFindInCommitFilesGitGrep);
+                });
             }
         }
     }
 
-    public void Bind(Action refreshArtificial, bool canAutoRefresh = false, Func<ObjectId?, string>? describeRevision = null, Func<GitRevision, GitRevision>? getActualRevision = null, bool isFileTreeMode = false)
+    public void Bind(Action refreshArtificial, bool canAutoRefresh = false, Func<ObjectId, string>? describeRevision = null, Func<GitRevision, GitRevision>? getActualRevision = null, bool isFileTreeMode = false)
     {
         btnRefresh.Click += (s, e) => refreshArtificial();
         btnRefresh.Visible = true;
@@ -334,7 +335,7 @@ public sealed partial class FileStatusList : GitModuleControl
         {
             Toolbar.Visible = false;
             lblSplitter.Height = DpiUtil.Scale(1);
-            SetFindInCommitFilesGitGrepVisibilityImpl(AppSettings.ShowFindInCommitFilesGitGrep.Value);
+            SetFindInCommitFilesGitGrepVisibilityImpl(AppSettings.ShowFindInCommitFilesGitGrep);
             _diffCalculator.SetGrep("", fileTreeMode: true);
             GroupByRevision = false;
             FileStatusListView.ShowRootLines = true;
@@ -435,7 +436,7 @@ public sealed partial class FileStatusList : GitModuleControl
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     [Browsable(false)]
-    public Func<ObjectId?, string>? DescribeRevision { get; set; }
+    public Func<ObjectId, string>? DescribeRevision { get; set; }
 
     public bool FilterFilesByNameRegexFocused => cboFilterComboBox.Focused;
     public bool FindInCommitFilesGitGrepActive => !string.IsNullOrEmpty(cboFindInCommitFilesGitGrep.Text);
@@ -784,12 +785,21 @@ public sealed partial class FileStatusList : GitModuleControl
 
     public void SelectAll()
     {
-        foreach (TreeNode node in FileStatusListView.Nodes)
+        // Avoid scrolling and repainting between folders while expanding the whole selection.
+        try
         {
-            ExpandAll(node);
-        }
+            FileStatusListView.BeginUpdate();
+            foreach (TreeNode node in FileStatusListView.Nodes)
+            {
+                ExpandAll(node);
+            }
 
-        SelectItems(_ => true);
+            SelectItems(_ => true);
+        }
+        finally
+        {
+            FileStatusListView.EndUpdate();
+        }
     }
 
     public void SelectFirstVisibleItem()
@@ -835,11 +845,11 @@ public sealed partial class FileStatusList : GitModuleControl
         FileStatusListLoading();
         UpdateToolbar(revisions);
         _enableDisablingShowDiffForAllParents = true;
-        _diffCalculator.SetDiff(revisions, headId: null, allowMultiDiff: false);
+        _diffCalculator.SetDiff(revisions, headId: default(ObjectId), allowMultiDiff: false);
         UpdateFileStatusListView(_diffCalculator.Calculate(prevList: [], refreshDiff: true, refreshGrep: false, cancellationToken), cancellationToken: cancellationToken);
     }
 
-    public async Task SetDiffsAsync(IReadOnlyList<GitRevision> revisions, ObjectId? headId, CancellationToken cancellationToken)
+    public async Task SetDiffsAsync(IReadOnlyList<GitRevision> revisions, ObjectId headId, CancellationToken cancellationToken)
     {
         FileStatusListLoading();
         UpdateToolbar(revisions);
@@ -924,7 +934,7 @@ public sealed partial class FileStatusList : GitModuleControl
             new(
                 firstRev: firstRev,
                 secondRev: secondRev,
-                summary: TranslatedStrings.DiffWithParent + GetDescriptionForRevision(firstRev?.ObjectId),
+                summary: TranslatedStrings.DiffWithParent + GetDescriptionForRevision(firstRev?.ObjectId ?? default(ObjectId)),
                 statuses: items)
         });
     }
@@ -935,9 +945,8 @@ public sealed partial class FileStatusList : GitModuleControl
         UpdateFileStatusListView([]);
     }
 
-    private string? GetDescriptionForRevision(ObjectId? objectId)
+    private string? GetDescriptionForRevision(ObjectId objectId)
         => DescribeRevision is not null ? DescribeRevision(objectId)
-            : objectId is null ? ""
             : objectId == ObjectId.WorkTreeId ? ResourceManager.TranslatedStrings.Workspace
             : objectId == ObjectId.IndexId ? ResourceManager.TranslatedStrings.Index
             : objectId.ToShortString();
@@ -998,6 +1007,10 @@ public sealed partial class FileStatusList : GitModuleControl
         {
             _selectedIndexChangeSubscription?.Dispose();
             _diffListSortSubscription?.Dispose();
+
+            // Stop the throttled filtering: a pending callback would otherwise run after the form was
+            // closed and resurrect the handle of the disposed list view.
+            _filterSubscription?.Dispose();
         }
         catch (InvalidOperationException)
         {
@@ -1043,10 +1056,10 @@ public sealed partial class FileStatusList : GitModuleControl
             ? await task.ConfigureAwait(false)
             : null;
 
-        ObjectId? selectedId = SelectedItem.SecondRevision?.ObjectId == ObjectId.WorkTreeId
+        ObjectId selectedId = SelectedItem.SecondRevision?.ObjectId == ObjectId.WorkTreeId
             ? ObjectId.WorkTreeId
-            : status?.Commit;
-        ObjectId? firstId = status?.OldCommit;
+            : status?.Commit ?? default;
+        ObjectId firstId = status?.OldCommit ?? default;
 
         string path = _fullPathResolver.Resolve(submoduleName.EnsureTrailingPathSeparator()) ?? "";
         if (!Directory.Exists(path))
@@ -1246,8 +1259,8 @@ public sealed partial class FileStatusList : GitModuleControl
         bool filesPresent = items.Any(x => x.Statuses.Count > 0);
         bool hasGrepGroup = gitGrepState != GitGrepState.None && (gitGrepState != GitGrepState.Unknown || items.Any(FileStatusDiffCalculator.IsGrepItemStatuses));
         bool showGroupLabel = (filesPresent && (items.Count > 1 || groupByRevision)) || hasGrepGroup;
-        bool mergeSingleItemsWithFolder = AppSettings.FileStatusMergeSingleItemWithFolder.Value;
-        bool showGroupNodes = !flatList || AppSettings.FileStatusShowGroupNodesInFlatList.Value;
+        bool mergeSingleItemsWithFolder = AppSettings.FileStatusMergeSingleItemWithFolder;
+        bool showGroupNodes = !flatList || AppSettings.FileStatusShowGroupNodesInFlatList;
 
         foreach (FileStatusWithDescription i in items)
         {
@@ -1731,10 +1744,7 @@ public sealed partial class FileStatusList : GitModuleControl
         Rectangle textRect = new(item.Bounds.X - 1, item.Bounds.Top - 1, item.Bounds.Width, item.Bounds.Height);
 
         Color grayTextColor = selected && Focused && !Application.IsDarkModeEnabled
-            ? ColorHelper.GetHighlightGrayTextColor(
-                backgroundColorName: KnownColor.Window,
-                textColorName: KnownColor.WindowText,
-                highlightColorName: KnownColor.Highlight)
+            ? Color.FromArgb(192, 192, 192)
             : SystemColors.GrayText;
 
         Color textColor = selected && Focused
@@ -1888,6 +1898,7 @@ public sealed partial class FileStatusList : GitModuleControl
 
     private string _toolTipText = "";
     private readonly Subject<string> _filterSubject = new();
+    private IDisposable? _filterSubscription;
     private Regex? _filter;
 
     public void SetFilter(string value)
@@ -1950,7 +1961,7 @@ public sealed partial class FileStatusList : GitModuleControl
         // TODO this code is very similar to code in FormCommit
         SynchronizationContext? synchronizationContext = SynchronizationContext.Current;
         Validates.NotNull(synchronizationContext);
-        _filterSubject
+        _filterSubscription = _filterSubject
             .Throttle(TimeSpan.FromMilliseconds(250))
             .ObserveOn(synchronizationContext)
             .Subscribe(

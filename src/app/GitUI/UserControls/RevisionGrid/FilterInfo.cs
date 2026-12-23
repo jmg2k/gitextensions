@@ -1,5 +1,6 @@
 ﻿using System.Text;
 using GitCommands;
+using GitCommands.Git;
 using GitExtensions.Extensibility;
 using GitExtensions.Extensibility.Git;
 
@@ -133,7 +134,7 @@ public record FilterInfo
     public bool ShowOnlyFirstParent
     {
         get => AppSettings.ShowOnlyFirstParent;
-        set => AppSettings.ShowOnlyFirstParent = value;
+        set => AppSettings.ShowOnlyFirstParent.Value = value;
     }
 
     public bool ShowReflogReferences
@@ -145,25 +146,25 @@ public record FilterInfo
     public bool ShowSimplifyByDecoration
     {
         get => AppSettings.ShowSimplifyByDecoration;
-        set => AppSettings.ShowSimplifyByDecoration = value;
+        set => AppSettings.ShowSimplifyByDecoration.Value = value;
     }
 
     public bool HideMergeCommits
     {
         get => AppSettings.HideMergeCommits;
-        set => AppSettings.HideMergeCommits = value;
+        set => AppSettings.HideMergeCommits.Value = value;
     }
 
     public bool ShowFullHistory
     {
         get => AppSettings.FullHistoryInFileHistory;
-        set => AppSettings.FullHistoryInFileHistory = value;
+        set => AppSettings.FullHistoryInFileHistory.Value = value;
     }
 
     public bool ShowSimplifyMerges
     {
         get => AppSettings.SimplifyMergesInFileHistory;
-        set => AppSettings.SimplifyMergesInFileHistory = value;
+        set => AppSettings.SimplifyMergesInFileHistory.Value = value;
     }
 
     /// <summary>
@@ -198,7 +199,7 @@ public record FilterInfo
     /// The hash of the last revision to display (i.e. the oldest one displayed at the bottom).
     /// This hash is used to query history only until this given commit.
     /// </summary>
-    public string LastRevisionToDisplayHash { get; internal set; }
+    public string LastRevisionToDisplayHash { get; internal set; } = null!;
 
     /// <summary>
     /// Disables all active filters.
@@ -296,7 +297,7 @@ public record FilterInfo
         return searchParametersChanged;
     }
 
-    public ArgumentString GetRevisionFilter(Lazy<ObjectId?> currentCheckout)
+    public ArgumentString GetRevisionFilter(Lazy<ObjectId> currentCheckout)
     {
         if (IsRaw)
         {
@@ -418,7 +419,7 @@ public record FilterInfo
     /// </summary>
     /// <param name="filter">ArgumentBuilder arg</param>
     /// <param name="currentCheckout">Commit currently checked out</param>
-    private void GetBranchRevisionFilter(ArgumentBuilder filter, Lazy<ObjectId?> currentCheckout)
+    private void GetBranchRevisionFilter(ArgumentBuilder filter, Lazy<ObjectId> currentCheckout)
     {
         if (ShowOnlyFirstParent)
         {
@@ -431,7 +432,7 @@ public record FilterInfo
             filter.Add("--reflog");
         }
 
-        if (IsShowCurrentBranchOnlyChecked && currentCheckout.Value is not null)
+        if (IsShowCurrentBranchOnlyChecked && !currentCheckout.Value.IsZero)
         {
             // Git default with no options
 
@@ -454,9 +455,9 @@ public record FilterInfo
 
             // Split at whitespace (char[])null is default) but with split options.
             // Ignore quouting, Git revisions do not allow spaces.
-            foreach (string branch in BranchFilter.Split((char[])null, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            foreach (string branch in BranchFilter.Split((char[]?)null, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
             {
-                bool wildcardBranchFilter = branch.IndexOfAny(['?', '*', '[']) >= 0;
+                bool wildcardBranchFilter = branch.IndexOfAny(Delimiters.WildcardBranchSearchValues) >= 0;
                 filter.Add(wildcardBranchFilter && !branch.StartsWith("--") && !branch.Contains("..")
                     ? $"--branches={branch}"
                     : branch);
@@ -468,15 +469,7 @@ public record FilterInfo
             // (so included for --reflog/--all, not explicitly added for other)
             // --exclude is ignored for --reflog, notes/stash below only applicable with --all
             // Similar but unhandled refs include Gerrit refs like refs/for/ and refs/changes/
-            if (!AppSettings.ShowGitNotes)
-            {
-                filter.Add($"--exclude={GitRefName.RefsNotesPrefix}");
-            }
-
-            if (!AppSettings.ShowStashes)
-            {
-                filter.Add($"--exclude={GitRefName.RefsStashPrefix}");
-            }
+            filter.AddOptionalRefsFilters();
 
             // All refs/
             filter.Add("--all");

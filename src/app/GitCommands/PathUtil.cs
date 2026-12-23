@@ -1,6 +1,6 @@
-﻿using System.Diagnostics.CodeAnalysis;
+﻿using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
-using GitCommands.Utils;
 
 namespace GitCommands;
 
@@ -19,10 +19,23 @@ public static partial class PathUtil
     /// <summary>The user's profile folder path.</summary>
     // TODO verify whether the user profile contains forwards/backwards slashes on other platforms
     public static readonly string UserProfilePath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-    private static StringComparison _pathComparison = EnvUtils.RunningOnWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    private static readonly StringComparison _pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    private static readonly SearchValues<char> _questionMarkAndHashSearchValues = SearchValues.Create('?', '#');
 
     [GeneratedRegex(@"^(\w+):\/\/([\S]+)", RegexOptions.ExplicitCapture)]
     private static partial Regex DriveLetterRegex { get; }
+
+    /// <summary>
+    ///  Indicates whether the given character can be used in a git branch name (and in a file path).
+    /// </summary>
+    public static bool IsValidPathChar(char c)
+    {
+        // '"', '<' and '>' have to be named explicitly since .NET Core, which removed them from
+        // Path.GetInvalidPathChars(). Windows still refuses them in a file name, so a branch using
+        // one of them could not be written as a loose ref.
+        return c is (> ' ' and < '~' and not ('^' or ':' or '"' or '<' or '>')) &&
+                Array.IndexOf(Path.GetInvalidPathChars(), c) < 0;
+    }
 
     /// <summary>Replaces native path separator with posix path separator (/).</summary>
     [return: NotNullIfNotNull(nameof(path))]
@@ -121,7 +134,7 @@ public static partial class PathUtil
             return false;
         }
 
-        return (Uri.IsWellFormedUriString(url, UriKind.Absolute) && url.IndexOfAny(['?', '#']) == -1)
+        return (Uri.IsWellFormedUriString(url, UriKind.Absolute) && url.IndexOfAny(_questionMarkAndHashSearchValues) == -1)
                || url.EndsWith(".git", StringComparison.CurrentCultureIgnoreCase)
                || url.EndsWith(".git/", StringComparison.CurrentCultureIgnoreCase)
                || GitModule.IsValidGitWorkingDir(url);
@@ -129,7 +142,7 @@ public static partial class PathUtil
 
     public static string GetFileName(string fileName)
     {
-        char[] pathSeparators = [NativeDirectorySeparatorChar, PosixDirectorySeparatorChar];
+        ReadOnlySpan<char> pathSeparators = [NativeDirectorySeparatorChar, PosixDirectorySeparatorChar];
         int pos = fileName.LastIndexOfAny(pathSeparators);
         if (pos != -1)
         {
@@ -142,6 +155,11 @@ public static partial class PathUtil
     public static string NormalizePath(this string path)
     {
         if (string.IsNullOrWhiteSpace(path))
+        {
+            return string.Empty;
+        }
+
+        if (path == ".")
         {
             return string.Empty;
         }
@@ -273,7 +291,7 @@ public static partial class PathUtil
     public static string GetWslDistro(string? path)
     {
         int distroLen = GetWslDistroLength(path);
-        return distroLen <= 0 ? "" : path.Substring(WslPrefix.Length, distroLen);
+        return distroLen <= 0 ? "" : path!.Substring(WslPrefix.Length, distroLen);
 
         static int GetWslDistroLength(string? path)
         {
@@ -390,7 +408,7 @@ public static partial class PathUtil
 
             foreach (string path in EnvironmentPathsProvider.GetEnvironmentValidPaths())
             {
-                fullPath = Path.Combine(path, fileName);
+                fullPath = Path.Join(path, fileName);
                 if (File.Exists(fullPath))
                 {
                     return true;
@@ -406,38 +424,65 @@ public static partial class PathUtil
         return false;
     }
 
+    /// <summary>
+    ///  Looks for a shell in an installation of Git for Windows.
+    /// </summary>
+    /// <param name="gitDir">The installation directory of Git for Windows.</param>
+    /// <param name="shell">The file name of the shell, e.g. <c>sh.exe</c>.</param>
+    /// <param name="shellPath">The path of the shell, if it was found.</param>
+    /// <returns><see langword="true"/> if the shell was found; otherwise <see langword="false"/>.</returns>
+    internal static bool TryFindShellInGitDir(string gitDir, string shell, [NotNullWhen(returnValue: true)] out string? shellPath)
+    {
+        // git-bash.exe sits in the installation directory itself, while sh.exe and bash.exe are
+        // shipped below it - so looking in the installation directory alone never finds them, and
+        // an unrelated shell which happens to be in the PATH would be preferred over the one which
+        // belongs to the configured Git.
+        //
+        // "usr/bin" is searched before "bin": "bin/bash.exe" is a thin compatibility wrapper around
+        // the real MSYS2 bash in "usr/bin", and running mintty against the wrapper instead of the
+        // real shell breaks its detection of when an interactive git command has finished (#13312 -
+        // a regression from when this method started looking below gitDir at all).
+        foreach (string dir in new[] { gitDir, Path.Join(gitDir, "usr", "bin"), Path.Join(gitDir, "bin") })
+        {
+            shellPath = Path.Join(dir, shell);
+            if (File.Exists(shellPath))
+            {
+                return true;
+            }
+        }
+
+        shellPath = null;
+        return false;
+    }
+
     public static bool TryFindShellPath(string shell, [NotNullWhen(returnValue: true)] out string? shellPath)
     {
         try
         {
-            string? programW6432 = EnvironmentAbstraction.GetEnvironmentVariable("ProgramW6432");
-            if (!string.IsNullOrEmpty(programW6432))
-            {
-                shellPath = Path.Combine(programW6432, "Git", shell);
-                if (File.Exists(shellPath))
-                {
-                    return true;
-                }
-            }
-
-            string programFilesX86 = EnvironmentAbstraction.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-            if (!string.IsNullOrEmpty(programFilesX86))
-            {
-                shellPath = Path.Combine(programFilesX86, "Git", shell);
-                if (File.Exists(shellPath))
-                {
-                    return true;
-                }
-            }
-
+            // A configured LinuxToolsDir is explicit user intent (its own doc comment gives
+            // "C:\Program Files\Git\usr\bin" as the example), so it must win over guessing at a
+            // Git installation below ProgramW6432/ProgramFilesX86 - otherwise the guess can find a
+            // shell first and silently override what the user configured (#13312).
             string linuxToolsDir = AppSettings.LinuxToolsDir;
             if (!string.IsNullOrEmpty(linuxToolsDir))
             {
-                shellPath = Path.Combine(linuxToolsDir, shell);
+                shellPath = Path.Join(linuxToolsDir, shell);
                 if (File.Exists(shellPath))
                 {
                     return true;
                 }
+            }
+
+            string? programW6432 = EnvironmentAbstraction.GetEnvironmentVariable("ProgramW6432");
+            if (!string.IsNullOrEmpty(programW6432) && TryFindShellInGitDir(Path.Join(programW6432, "Git"), shell, out shellPath))
+            {
+                return true;
+            }
+
+            string programFilesX86 = EnvironmentAbstraction.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            if (!string.IsNullOrEmpty(programFilesX86) && TryFindShellInGitDir(Path.Join(programFilesX86, "Git"), shell, out shellPath))
+            {
+                return true;
             }
 
             if (TryFindFullPath(shell, out shellPath))
@@ -489,7 +534,7 @@ public static partial class PathUtil
 
         while (true)
         {
-            path = Path.GetDirectoryName(path);
+            path = Path.GetDirectoryName(path)!;
 
             if (string.IsNullOrEmpty(path))
             {
@@ -521,7 +566,7 @@ public static partial class PathUtil
                 continue;
             }
 
-            fullName = FindFileInEnvVarFolder("LOCALAPPDATA", Path.Combine("Programs", location), fileName)
+            fullName = FindFileInEnvVarFolder("LOCALAPPDATA", Path.Join("Programs", location), fileName)
                 ?? FindFileInEnvVarFolder("ProgramFiles", location, fileName)
                 ?? FindFileInEnvVarFolder("ProgramW6432", location, fileName);
             if (fullName is not null)
@@ -543,13 +588,13 @@ public static partial class PathUtil
 
         static string? FindFileInEnvVarFolder(string environmentVariable, string location, string fileName1)
         {
-            string envVarFolder = Environment.GetEnvironmentVariable(environmentVariable);
+            string? envVarFolder = Environment.GetEnvironmentVariable(environmentVariable);
             if (string.IsNullOrEmpty(envVarFolder))
             {
                 return null;
             }
 
-            string path = Path.Combine(envVarFolder, location);
+            string path = Path.Join(envVarFolder, location);
             if (!Directory.Exists(path))
             {
                 return null;
@@ -560,7 +605,7 @@ public static partial class PathUtil
 
         static string? FindFile(string location, string fileName1)
         {
-            string fullName = Path.Combine(location, fileName1);
+            string fullName = Path.Join(location, fileName1);
             if (File.Exists(fullName))
             {
                 return fullName;
@@ -595,6 +640,42 @@ public static partial class PathUtil
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Checks <paramref name="checkExists"/> for every path concurrently, so a single
+    /// slow or dead path (e.g. a disconnected mapped drive) does not serialize the
+    /// blocking checks for all the others.
+    /// </summary>
+    /// <remarks>
+    ///  A check that throws for a path (e.g. an inaccessible location) is treated as
+    ///  "does not exist" so that one bad path cannot abort the whole parallel scan.
+    /// </remarks>
+    public static bool[] CheckExistsInParallel(IEnumerable<string> paths, Func<string, bool> checkExists)
+    {
+        string[] pathArray = paths.ToArray();
+        bool[] exists = new bool[pathArray.Length];
+        if (pathArray.Length == 0)
+        {
+            return exists;
+        }
+
+        Parallel.For(0, pathArray.Length, i =>
+        {
+            try
+            {
+                exists[i] = checkExists(pathArray[i]);
+            }
+            catch (Exception)
+            {
+                // A path that cannot be checked (e.g. an inaccessible or disconnected
+                // location) must not abort the whole parallel scan; treat it as "does
+                // not exist" so the worktree is reported as deleted.
+                exists[i] = false;
+            }
+        });
+
+        return exists;
     }
 
     internal readonly struct TestAccessor

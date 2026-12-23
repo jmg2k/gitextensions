@@ -1,8 +1,6 @@
 ﻿using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Drawing.Drawing2D;
-using System.Globalization;
-using ConEmu.WinForms;
 using GitCommands;
 using GitCommands.Config;
 using GitCommands.Git;
@@ -21,6 +19,7 @@ using GitUI.Avatars;
 using GitUI.CommandsDialogs.BrowseDialog;
 using GitUI.CommandsDialogs.BrowseDialog.DashboardControl;
 using GitUI.CommandsDialogs.WorktreeDialog;
+using GitUI.ConsoleEmulation;
 using GitUI.HelperDialogs;
 using GitUI.Infrastructure.Telemetry;
 using GitUI.LeftPanel;
@@ -208,6 +207,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
     private readonly GitStatusMonitor _gitStatusMonitor;
     private readonly FormBrowseMenus _formBrowseMenus;
     private readonly IGpgInfoProvider _controller;
+    private readonly CancellationTokenSequence _gpgInfoSequence = new();
     private readonly ICommitDataManager _commitDataManager;
     private readonly IAppTitleGenerator _appTitleGenerator;
     private readonly IAheadBehindDataProvider? _aheadBehindDataProvider;
@@ -215,17 +215,24 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
     private readonly ISubmoduleStatusProvider _submoduleStatusProvider;
     private readonly IScriptsManager _scriptsManager;
     private readonly IRepositoryHistoryUIService _repositoryHistoryUIService;
+    private readonly IConsoleEmulatorsRegistry _consoleEmulatorsRegistry;
     private List<ToolStripItem>? _currentSubmoduleMenuItems;
     private readonly FormBrowseDiagnosticsReporter _formBrowseDiagnosticsReporter;
     private BuildReportTabPageExtension? _buildReportTabPageExtension;
-    private readonly ShellProvider _shellProvider = new();
-    private ConEmuControl? _terminal;
+    private readonly IShellProvider _shellProvider;
+
+    private readonly Lazy<WorktreeListProvider> _workTreeListProvider;
+
+    // Supersedes the wait for the worktree refresh requested by a previous dropdown opening.
+    private readonly CancellationTokenSequence _worktreesDropDownSequence = new();
+
+    private IConsoleShellRunner? _terminal;
     private Dashboard? _dashboard;
     private bool _isFileHistoryMode;
     private bool _fileBlameHistoryLeftPanelStartupState;
 
     private TabPage? _consoleTabPage;
-    private OutputHistoryControllerBase _outputHistoryController;
+    private OutputHistoryControllerBase? _outputHistoryController;
 
     private readonly Dictionary<Brush, Icon> _overlayIconByBrush = [];
 
@@ -249,6 +256,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
     internal FormBrowse(IGitUICommands commands, BrowseArguments args, SettingsSource settingsSource)
         : base(commands)
     {
+        _workTreeListProvider = new(() => new WorktreeListProvider(() => Module));
         _commitDataManager = new CommitDataManager(() => Module);
         _commitDataManager.RevisionDetailsLoaded += (_, _) => RevisionGrid.Invalidate(invalidateChildren: true);
 
@@ -260,6 +268,9 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         InitializeComponent();
 
         _repositoryHistoryUIService = commands.GetRequiredService<IRepositoryHistoryUIService>();
+
+        _consoleEmulatorsRegistry = commands.GetRequiredService<IConsoleEmulatorsRegistry>();
+        _shellProvider = commands.GetRequiredService<IShellProvider>();
 
         fileToolStripMenuItem.Initialize(() => UICommands);
         helpToolStripMenuItem.Initialize(() => UICommands);
@@ -327,6 +338,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         repoObjectsTree.Initialize(_aheadBehindDataProvider, filterRevisionGridBySpaceSeparatedRefs: ToolStripFilters.SetBranchFilter, refsSource: RevisionGrid, revisionGridInfo: RevisionGrid);
         revisionDiff.Bind(revisionGridInfo: RevisionGrid, revisionGridUpdate: RevisionGrid, revisionFileTree: fileTree, () => RevisionGrid.CurrentFilter.PathFilter, RefreshGitStatusMonitor);
         fileTree.Bind(revisionGridInfo: RevisionGrid, revisionGridUpdate: RevisionGrid, revisionFileTree: null, () => RevisionGrid.CurrentFilter.PathFilter, RefreshGitStatusMonitor, requestBlame: _isFileHistoryMode);
+        RevisionGrid.SetAheadBehindDataProvider(_aheadBehindDataProvider);
         RevisionGrid.ResumeRefreshRevisions();
 
         // Application is init, the repo related operations are triggered in OnLoad()
@@ -416,7 +428,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
 
                     lastBrush = brush;
 
-                    if (!_overlayIconByBrush.TryGetValue(brush, out Icon overlay))
+                    if (!_overlayIconByBrush.TryGetValue(brush, out Icon? overlay))
                     {
                         const int imgDim = 32;
                         const int dotDim = 15;
@@ -433,7 +445,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
 
                     TaskbarManager.Instance.SetOverlayIcon(overlay, "");
 
-                    _windowsJumpListManager.UpdateCommitIcon(toolStripButtonCommit.Image);
+                    _windowsJumpListManager.UpdateCommitIcon(toolStripButtonCommit.Image!);
                 }
             };
         }
@@ -457,6 +469,16 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
             components?.Dispose();
             _gitStatusMonitor?.Dispose();
             _windowsJumpListManager?.Dispose();
+            _gpgInfoSequence.Dispose();
+            _worktreesDropDownSequence.Dispose();
+
+            // _workTreeListProvider is only assigned in the constructor, so it can be null when
+            // the form is created without the constructor running to completion (e.g. the
+            // translation tooling instantiates translatable forms via reflection).
+            if (_workTreeListProvider is not null && _workTreeListProvider.IsValueCreated)
+            {
+                _workTreeListProvider.Value.Dispose();
+            }
         }
 
         base.Dispose(disposing);
@@ -464,7 +486,8 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
 
     protected override void OnApplicationActivated()
     {
-        if (AppSettings.RefreshArtificialCommitOnApplicationActivated)
+        // The mintty console integration in FormStatus/FormProcess moves the focus to the external mintty process and back to GE. Do not react on this.
+        if (AppSettings.RefreshArtificialCommitOnApplicationActivated && !Application.OpenForms.OfType<FormProcess>().Any())
         {
             if (CommitInfoTabControl.SelectedTab == DiffTabPage)
             {
@@ -496,7 +519,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         bool isDashboard = _dashboard?.Visible ?? false;
         _loadOperations.InvokeAndForget(this, async () =>
         {
-            _outputHistoryController = AppSettings.ShowOutputHistoryAsTab.Value
+            _outputHistoryController = AppSettings.ShowOutputHistoryAsTab
                 ? new OutputHistoryTabController(UICommands.GetRequiredService<IOutputHistoryProvider>(), new OutputHistoryControl(), parent: CommitInfoTabControl,
                     tabCaption: _outputHistoryTabCaption.Text)
                 : new OutputHistoryPanelController(UICommands.GetRequiredService<IOutputHistoryProvider>(), new OutputHistoryControl(), parent: toolPanel.ContentPanel,
@@ -516,7 +539,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
                 UpdateRepositoryHostsMenu();
 
                 // Check if during plugin loading user left dashboard
-                if (_dashboard.Visible)
+                if (_dashboard?.Visible is true)
                 {
                     _dashboard.RefreshContent();
                 }
@@ -526,6 +549,9 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
             }
 
             await InitializeAndRegisterAllPluginsAsync();
+
+            await Task.Delay(millisecondsDelay: 100);
+            UICommands.GetRequiredService<IRepositoryHistoryUIService>().TriggerBranchNameCacheUpdate(onlyIfEmpty: true);
         });
 
         return;
@@ -559,9 +585,9 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
             _windowsJumpListManager.CreateJumpList(
                 Handle,
                 new WindowsThumbnailToolbarButtons(
-                    new WindowsThumbnailToolbarButton(toolStripButtonCommit.Text, toolStripButtonCommit.Image, CommitToolStripMenuItemClick),
-                    new WindowsThumbnailToolbarButton(toolStripButtonPush.Text, toolStripButtonPush.Image, PushToolStripMenuItemClick),
-                    new WindowsThumbnailToolbarButton(toolStripButtonPull.Text, toolStripButtonPull.Image, PullToolStripMenuItemClick),
+                    new WindowsThumbnailToolbarButton(toolStripButtonCommit.Text!, toolStripButtonCommit.Image!, CommitToolStripMenuItemClick),
+                    new WindowsThumbnailToolbarButton(toolStripButtonPush.Text!, toolStripButtonPush.Image!, PushToolStripMenuItemClick),
+                    new WindowsThumbnailToolbarButton(toolStripButtonPull.Text!, toolStripButtonPull.Image!, PullToolStripMenuItemClick),
                     new WindowsThumbnailToolbarButton(_closeAll.Text, Images.DeleteFile, (s, e) => NativeMethods.PostMessageW(NativeMethods.HWND_BROADCAST, _closeAllMessage))));
         }
 
@@ -609,7 +635,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
 
     protected override void OnUICommandsChanged(GitUICommandsChangedEventArgs e)
     {
-        IGitUICommands oldCommands = e.OldCommands;
+        IGitUICommands? oldCommands = e.OldCommands;
         RefreshDefaultPullAction();
 
         if (oldCommands is not null)
@@ -652,7 +678,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         TranslationUtils.TranslateItemsFromFields(Name, ToolStripFilters, translation);
     }
 
-    public override void CancelButtonClick(object sender, EventArgs e)
+    public override void CancelButtonClick(object? sender, EventArgs e)
     {
         // If a filter is applied, clear it
         if (RevisionGrid.FilterIsApplied())
@@ -667,7 +693,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         return AppSettings.ShowGitStatusInBrowseToolbar || (AppSettings.ShowGitStatusForArtificialCommits && AppSettings.RevisionGraphShowArtificialCommits);
     }
 
-    private void UICommands_PostRepositoryChanged(object sender, GitUIEventArgs e)
+    private void UICommands_PostRepositoryChanged(object? sender, GitUIEventArgs e)
     {
         // Note that this called in most FormBrowse context to "be sure"
         // that the repo has not been updated externally.
@@ -705,7 +731,8 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
             return;
         }
 
-        _aheadBehindDataProvider.ResetCache();
+        _aheadBehindDataProvider?.ResetCache();
+
         bool isDashboard = string.IsNullOrEmpty(Module.WorkingDir) || (_dashboard?.Visible ?? false);
         if (isDashboard)
         {
@@ -718,7 +745,15 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
             return;
         }
 
-        RevisionGrid.PerformRefreshRevisions(getRefs, forceRefresh: true);
+        // Start a fresh worktree fetch off the UI thread (independent of the left panel being
+        // visible), so a dead UNC path never blocks the UI. The left-panel tree consumes the
+        // same fetch when the revision grid raises RevisionsLoading (see #13059).
+        _workTreeListProvider.Value.StartFetch();
+
+        // Pre-warm the ahead/behind cache in the background so the revision grid can pick it up synchronously. GetData checks the AppSetting itself.
+        ThreadHelper.FileAndForget(() => _ = _aheadBehindDataProvider?.GetData());
+
+        RevisionGrid.PerformRefreshRevisions(getRefs, forceRefreshRefs: true);
 
         InternalInitialize();
         ToolStripFilters.RefreshRevisionFunction(getRefs);
@@ -747,7 +782,8 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
             RevisionGrid.Refresh();
         }
 
-        revisionGpgInfo1.InvokeAndForget(() => FillGpgInfoAsync(selectedRevision));
+        CancellationToken gpgInfoCancellationToken = _gpgInfoSequence.Next();
+        revisionGpgInfo1.InvokeAndForget(() => FillGpgInfoAsync(selectedRevision, gpgInfoCancellationToken), cancellationToken: gpgInfoCancellationToken);
         FillBuildReport(selectedRevision);
         repoObjectsTree.SelectionChanged(selectedRevisions);
     }
@@ -792,7 +828,6 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
 
         Text = _appTitleGenerator.Generate(branchName: TranslatedStrings.NoBranch);
 
-        _dashboard.RefreshContent();
         _dashboard.Visible = true;
         _dashboard.BringToFront();
 
@@ -811,7 +846,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
             return;
         }
 
-        _dashboard.Visible = false;
+        _dashboard!.Visible = false;
         toolPanel.SuspendLayout();
         toolPanel.TopToolStripPanelVisible = true;
         toolPanel.BottomToolStripPanelVisible = true;
@@ -838,7 +873,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
     private void RegisterPlugins()
     {
         const string PluginManagerName = "Plugin Manager";
-        ILookup<object, ToolStripMenuItem> existingPluginMenus = pluginsToolStripMenuItem.DropDownItems.OfType<ToolStripMenuItem>().ToLookup(c => c.Tag);
+        ILookup<object, ToolStripMenuItem> existingPluginMenus = pluginsToolStripMenuItem.DropDownItems.OfType<ToolStripMenuItem>().ToLookup(c => c.Tag)!;
 
         lock (PluginRegistry.Plugins)
         {
@@ -960,6 +995,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
                     : DetachedHeadParser.DetachedBranch
                 : "";
             toolStripButtonLevelUp.Enabled = hasWorkingDir && !bareRepository;
+            toolStripWorktrees.Enabled = validBrowseDir;
             CommitInfoTabControl.Visible = validBrowseDir;
             fileExplorerToolStripMenuItem.Enabled = validBrowseDir;
             manageRemoteRepositoriesToolStripMenuItem1.Enabled = validBrowseDir;
@@ -969,6 +1005,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
             toolStripButtonPull.Enabled = validBrowseDir;
             toolStripButtonPush.Enabled = validBrowseDir;
             toolStripButtonPush.ResetBeforeUpdate();
+
             dashboardToolStripMenuItem.Visible = isDashboard;
             pluginsToolStripMenuItem.Visible = validBrowseDir;
             repositoryToolStripMenuItem.Visible = validBrowseDir;
@@ -1053,13 +1090,17 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
                         // because getting ahead - behind data for all branches will be (very ?) long
                         // * when there are few branches, we will end up here not in 1st
                         // and the data will be taken from cache (so what we pass as argument is kind of useless)
-                        IDictionary<string, AheadBehindData> aheadBehindData = _aheadBehindDataProvider?.GetData(currentBranch);
+                        IReadOnlyDictionary<string, AheadBehindData>? aheadBehindData = _aheadBehindDataProvider?.GetData(currentBranch);
                         await this.SwitchToMainThreadAsync();
                         toolStripButtonPush.DisplayAheadBehindInformation(aheadBehindData, currentBranch, GetShortcutKeyTooltipString(Command.Push));
                     });
                 }
 
-                ActiveControl = RevisionGrid;
+                // Do not steal focus from an open dropdown menu.
+                if (!_NO_TRANSLATE_WorkingDir.DropDown.Visible)
+                {
+                    ActiveControl = RevisionGrid;
+                }
             }
 
             _windowsJumpListManager.EnableThumbnailToolbar(validBrowseDir);
@@ -1135,7 +1176,8 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         fileToolStripMenuItem.RefreshShortcutKeys(Hotkeys);
         helpToolStripMenuItem.RefreshShortcutKeys(Hotkeys);
         toolsToolStripMenuItem.RefreshShortcutKeys(Hotkeys);
-        ToolStripFilters.RefreshBrowseDialogShortcutKeys(Hotkeys);
+        _NO_TRANSLATE_WorkingDir.RefreshShortcutKeys(Hotkeys);
+        ToolStripFilters.RefreshBrowseDialogShortcutKeys(Hotkeys!);
         ToolStripFilters.RefreshRevisionGridShortcutKeys(GetHotkeys(RevisionGridControl.HotkeySettingsName));
 
         // Set shortcuts on the Browse toolbar with commands in RevGrid
@@ -1159,6 +1201,9 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         // check if we are in the middle of an action (merge/rebase/etc.)
         notificationBarGitActionInProgress.RefreshGitAction(
             checkForConflicts: AppSettings.GitAsyncWhenMinimized || (WindowState != FormWindowState.Minimized));
+
+        IndexWatcher indexWatcher = RevisionGrid.IndexWatcher;
+        ThreadHelper.FileAndForget(indexWatcher.DetectUnreportedChangesInWsl);
     }
 
     private void UpdateStashCount()
@@ -1254,21 +1299,21 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
             return;
         }
 
-        _selectedRevisionUpdatedTargets |= UpdateTargets.CommitInfo;
-
         if (revision is null)
         {
             return;
         }
 
+        _selectedRevisionUpdatedTargets |= UpdateTargets.CommitInfo;
+
         IReadOnlyList<ObjectId> children = RevisionGrid.GetRevisionChildren(revision.ObjectId);
         RevisionInfo.SetRevisionWithChildren(revision, children);
     }
 
-    private async Task FillGpgInfoAsync(GitRevision? revision)
+    private async Task FillGpgInfoAsync(GitRevision? revision, CancellationToken cancellationToken)
     {
         // Don't show the "GPG" tab for artificial commits
-        bool showGpgInfoTab = revision?.IsArtificial is false && AppSettings.ShowGpgInformation.Value;
+        bool showGpgInfoTab = revision?.IsArtificial is false && AppSettings.ShowGpgInformation;
 
         if (!showGpgInfoTab)
         {
@@ -1283,7 +1328,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
             CommitInfoTabControl.TabPages.Insert(index + 1, GpgInfoTabPage);
         }
 
-        if (!AppSettings.ShowGpgInformation.Value || CommitInfoTabControl.SelectedTab != GpgInfoTabPage)
+        if (!AppSettings.ShowGpgInformation || CommitInfoTabControl.SelectedTab != GpgInfoTabPage)
         {
             return;
         }
@@ -1293,13 +1338,22 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
             return;
         }
 
-        GpgInfo info = await _controller.LoadGpgInfoAsync(revision);
+        // Verifying spawns git and gpg, which can take seconds while the agent is cold. Until it is
+        // done, neither the result for the previously selected revision nor the default "not signed"
+        // may be presented as if it was verified.
+        revisionGpgInfo1.DisplayVerificationPending();
+
+        GpgInfo? info = await _controller.LoadGpgInfoAsync(revision, cancellationToken);
+
+        // A newer selection may have started (and cancelled this token) while awaiting above;
+        // avoid overwriting its result with this now-stale verdict.
+        cancellationToken.ThrowIfCancellationRequested();
         revisionGpgInfo1.DisplayGpgInfo(info);
     }
 
     private void RefreshLeftPanel(Func<RefsFilter, IReadOnlyList<IGitRef>> getRefs, Lazy<IReadOnlyCollection<GitRevision>> getStashRevs, bool forceRefresh)
     {
-        repoObjectsTree.RefreshRevisionsLoading(getRefs, getStashRevs, forceRefresh);
+        repoObjectsTree.RefreshRevisionsLoading(getRefs, getStashRevs, _workTreeListProvider.Value.GetWorktreesAsync(), forceRefresh);
     }
 
     private void CheckoutToolStripMenuItemClick(object sender, EventArgs e)
@@ -1307,13 +1361,13 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         UICommands.StartCheckoutRevisionDialog(this);
     }
 
-    private void CommitToolStripMenuItemClick(object sender, EventArgs e)
+    private void CommitToolStripMenuItemClick(object? sender, EventArgs e)
     {
         this.ForceActivate();
         UICommands.StartCommitDialog(this);
     }
 
-    private void PushToolStripMenuItemClick(object sender, EventArgs e)
+    private void PushToolStripMenuItemClick(object? sender, EventArgs e)
     {
         this.ForceActivate();
         UICommands.StartPushDialog(this, pushOnShow: ModifierKeys.HasFlag(Keys.Shift));
@@ -1340,7 +1394,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         UICommands.StartApplyPatchDialog(this);
     }
 
-    private void userShell_Click(object sender, EventArgs e)
+    private void userShell_Click(object? sender, EventArgs e)
     {
         if (userShell.DropDownButtonPressed)
         {
@@ -1370,7 +1424,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         UICommands.StartFormatPatchDialog(this);
     }
 
-    private void CheckoutBranchToolStripMenuItemClick(object sender, EventArgs e)
+    private void CheckoutBranchToolStripMenuItemClick(object? sender, EventArgs e)
     {
         UICommands.StartCheckoutBranch(this);
     }
@@ -1479,7 +1533,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
 
         _dashboard?.RefreshContent();
 
-        _gitStatusMonitor.Active = NeedsGitStatusMonitor() && Module.IsValidGitWorkingDir();
+        _gitStatusMonitor.Active = NeedsGitStatusMonitor() && Module!.IsValidGitWorkingDir();
 
         RefreshDefaultPullAction();
     }
@@ -1570,7 +1624,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         }
     }
 
-    private void CommitInfoTabControl_SelectedIndexChanged(object sender, EventArgs e)
+    private void CommitInfoTabControl_SelectedIndexChanged(object? sender, EventArgs e)
     {
         RefreshSelection();
         FillTerminalTab();
@@ -1596,11 +1650,11 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         UpdateSubmodulesStructure();
     }
 
-    private void UpdateSubmoduleToolStripMenuItemClick(object sender, EventArgs e)
+    private void UpdateSubmoduleToolStripMenuItemClick(object? sender, EventArgs e)
     {
         if (sender is ToolStripMenuItem toolStripMenuItem)
         {
-            string submodule = toolStripMenuItem.Tag as string;
+            string? submodule = toolStripMenuItem.Tag as string;
             Validates.NotNull(Module.SuperprojectModule);
             FormProcess.ShowDialog(this, UICommands, arguments: Commands.SubmoduleUpdate(submodule), Module.SuperprojectModule.WorkingDir, input: null, useDialogSettings: true);
         }
@@ -1608,7 +1662,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         RefreshRevisions();
     }
 
-    private void UpdateAllSubmodulesToolStripMenuItemClick(object sender, EventArgs e)
+    private void UpdateAllSubmodulesToolStripMenuItemClick(object? sender, EventArgs e)
     {
         UICommands.StartUpdateSubmodulesDialog(this);
         UpdateSubmodulesStructure();
@@ -1676,14 +1730,14 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         UICommands.StartCleanupRepositoryDialog(this);
     }
 
-    public void SetWorkingDir(string? path, ObjectId? selectedId = null, ObjectId? firstId = null)
+    public void SetWorkingDir(string? path, ObjectId selectedId = default, ObjectId firstId = default)
     {
         RevisionGrid.SelectedId = selectedId;
         RevisionGrid.FirstId = firstId;
         SetGitModule(this, new GitModuleEventArgs(new GitModule(UICommands.GetRequiredService<IGitExecutorProvider>(), path)));
     }
 
-    private void SetGitModule(object sender, GitModuleEventArgs e)
+    private void SetGitModule(object? sender, GitModuleEventArgs e)
     {
         string originalWorkingDir = Module.WorkingDir;
 
@@ -1698,44 +1752,65 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         e.GitModule.ResetRemoteColors();
 
         UICommands = UICommands.WithGitModule(e.GitModule);
+
+        // Invalidate the cached worktree list and the in-flight fetch chain when the
+        // repository changes so the previous repository's entries don't linger in the dropdown
+        // while the new repository's fetch is pending (or indefinitely if it fails) and the
+        // new repository's fetch runs immediately (see #13059). The previous value is
+        // retained only for refreshes of the same repository.
+        if (!string.Equals(originalWorkingDir, Module.WorkingDir, StringComparison.Ordinal))
+        {
+            _workTreeListProvider.Value.Reset();
+        }
+
         RevisionGrid.OnRepositoryChanged();
         if (Module.IsValidGitWorkingDir())
         {
             RevisionGrid.SuspendRefreshRevisions();
-            string path = Module.WorkingDir;
-            AppSettings.RecentWorkingDir = path;
-
-            HideDashboard();
-
-            if (!string.Equals(originalWorkingDir, Module.WorkingDir, StringComparison.Ordinal))
+            try
             {
-                ChangeTerminalActiveFolder(Module.WorkingDir);
+                string path = Module.WorkingDir;
+                AppSettings.RecentWorkingDir.Value = path;
+
+                HideDashboard();
+
+                if (!string.Equals(originalWorkingDir, Module.WorkingDir, StringComparison.Ordinal))
+                {
+                    ChangeTerminalActiveFolder(Module.WorkingDir);
 
 #if DEBUG
-                // Current encodings
-                Debug.WriteLine($"Encodings for {Module.WorkingDir}");
-                Debug.WriteLine($"Files content encoding: {Module.FilesEncoding.EncodingName}");
-                Debug.WriteLine($"Commit encoding: {Module.CommitEncoding.EncodingName}");
-                if (Module.LogOutputEncoding.CodePage != Module.CommitEncoding.CodePage)
-                {
-                    Debug.WriteLine($"Log output encoding: {Module.LogOutputEncoding.EncodingName}");
-                }
+                    // Current encodings
+                    Debug.WriteLine($"Encodings for {Module.WorkingDir}");
+                    Debug.WriteLine($"Files content encoding: {Module.FilesEncoding.EncodingName}");
+                    Debug.WriteLine($"Commit encoding: {Module.CommitEncoding.EncodingName}");
+                    if (Module.LogOutputEncoding.CodePage != Module.CommitEncoding.CodePage)
+                    {
+                        Debug.WriteLine($"Log output encoding: {Module.LogOutputEncoding.EncodingName}");
+                    }
 #endif
 
-                // Reset the filter when switching repos
+                    // Reset the filter when switching repos
 
-                // If we're applying custom branch or revision filters - reset them
-                RevisionGrid.ResetAllFilters();
-                ToolStripFilters.ClearQuickFilters();
-                revisionDiff.RepositoryChanged();
+                    // If we're applying custom branch or revision filters - reset them
+                    RevisionGrid.ResetAllFilters();
+                    ToolStripFilters.ClearQuickFilters();
+                    revisionDiff.RepositoryChanged();
+
+                    _selectedRevisionUpdatedTargets = UpdateTargets.None;
+                }
+
+                RevisionInfo.SetRevisionWithChildren(revision: null, children: []);
             }
+            finally
+            {
+                // The refresh must not be skipped if anything above failed, the grid would keep displaying
+                // the revisions of the previous repository, and the suspend counter would stay unbalanced.
+                RevisionGrid.ResumeRefreshRevisions();
 
-            RevisionInfo.SetRevisionWithChildren(revision: null, children: []);
-            RevisionGrid.ResumeRefreshRevisions();
+                RefreshRevisions();
 
-            RefreshRevisions();
-
-            SetShortcutKeyDisplayStringsFromHotkeySettings();
+                SetShortcutKeyDisplayStringsFromHotkeySettings();
+            }
         }
         else
         {
@@ -1761,7 +1836,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
 
     private void CreateBranchToolStripMenuItemClick(object sender, EventArgs e)
     {
-        UICommands.StartCreateBranchDialog(this, RevisionGrid.LatestSelectedRevision?.ObjectId);
+        UICommands.StartCreateBranchDialog(this, RevisionGrid.LatestSelectedRevision?.ObjectId ?? default);
     }
 
     private void editGitAttributesToolStripMenuItem_Click(object sender, EventArgs e)
@@ -1819,13 +1894,20 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         {
             foreach (IGitRef branch in GetBranches())
             {
-                Validates.NotNull(branch.ObjectId);
+                if (branch.ObjectId.IsZero)
+                {
+                    throw new InvalidOperationException($"Branch '{branch.Name}' has no ObjectId.");
+                }
+
                 bool isBranchVisible = ((ICheckRefs)RevisionGridControl).Contains(branch.ObjectId);
 
                 ToolStripItem toolStripItem = branchSelect.DropDownItems.Add(branch.Name);
-                toolStripItem.ForeColor = isBranchVisible ? branchSelect.ForeColor : Color.Silver.AdaptTextColor();
+                Color effectiveBackColor = toolStripItem.BackColor.IsEmpty
+                    ? toolStripItem.GetCurrentParent()?.BackColor ?? branchSelect.DropDown.BackColor
+                    : toolStripItem.BackColor;
+                toolStripItem.ForeColor = isBranchVisible ? branchSelect.ForeColor : Color.Silver.AdaptForeColor(effectiveBackColor);
                 toolStripItem.Image = (isBranchVisible ? Images.Branch : Images.EyeClosed).AdaptLightness();
-                toolStripItem.Click += (s, e) => UICommands.StartCheckoutBranch(this, toolStripItem.Text);
+                toolStripItem.Click += (s, e) => UICommands.StartCheckoutBranch(this, toolStripItem.Text!);
             }
 
             IEnumerable<IGitRef> GetBranches()
@@ -1839,7 +1921,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         }
     }
 
-    private void _forkCloneMenuItem_Click(object sender, EventArgs e)
+    private void _forkCloneMenuItem_Click(object? sender, EventArgs e)
     {
         if (PluginRegistry.GitHosters.Count > 0)
         {
@@ -1848,7 +1930,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         }
         else
         {
-            MessageBox.Show(this, _noReposHostPluginLoaded.Text, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBoxes.ShowError(this, _noReposHostPluginLoaded.Text, TranslatedStrings.Error);
         }
     }
 
@@ -1887,7 +1969,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         repoHost = PluginRegistry.TryGetGitHosterForModule(Module);
         if (repoHost is null)
         {
-            MessageBox.Show(this, _noReposHostFound.Text, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBoxes.Show(this, _noReposHostFound.Text, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
 
@@ -1994,13 +2076,13 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         if (selectedRevisions.Count > 1 || (selectedRevisions.Count == 1 && selectedRevisions[0].IsArtificial))
         {
             GitRevision potentialRevision = selectedRevisions[0];
-            ObjectId? targetCommit = potentialRevision.IsArtificial ? RevisionGrid.CurrentCheckout : potentialRevision.ObjectId;
+            ObjectId targetCommit = potentialRevision.IsArtificial ? RevisionGrid.CurrentCheckout : potentialRevision.ObjectId;
             RevisionGrid.SetSelectedRevision(targetCommit);
         }
 
         CommitInfoTabControl.SelectedTab = TreeTabPage;
 
-        AppSettings.ShowSplitViewLayout = true;
+        AppSettings.ShowSplitViewLayout.Value = true;
         RefreshSplitViewLayout();
 
         fileTree.ExecuteCommand(RevisionDiffControl.Command.FindFile);
@@ -2063,10 +2145,10 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
             case Command.FocusCommitInfo: FocusCommitInfo(); break;
             case Command.FocusDiff: FocusTabOf(revisionDiff, (c, alreadyContainedFocus) => c.SwitchFocus(alreadyContainedFocus)); break;
             case Command.FocusFileTree: FocusTabOf(fileTree, (c, alreadyContainedFocus) => c.SwitchFocus(alreadyContainedFocus)); break;
-            case Command.FocusGpgInfo when AppSettings.ShowGpgInformation.Value: FocusTabOf(revisionGpgInfo1, (c, alreadyContainedFocus) => c.Focus()); break;
+            case Command.FocusGpgInfo when AppSettings.ShowGpgInformation: FocusTabOf(revisionGpgInfo1, (c, alreadyContainedFocus) => c.Focus()); break;
             case Command.FocusGitConsole: FocusGitConsole(); break;
             case Command.FocusBuildServerStatus: FocusTabOf(_buildReportTabPageExtension?.Control, (c, alreadyContainedFocus) => c.Focus()); break;
-            case Command.FocusOutputHistoryAndToggleIfPanel: return _outputHistoryController.FocusAndToggleIfPanel();
+            case Command.FocusOutputHistoryAndToggleIfPanel: return _outputHistoryController!.FocusAndToggleIfPanel();
             case Command.FocusNextTab: FocusNextTab(); break;
             case Command.FocusPrevTab: FocusNextTab(forward: false); break;
             case Command.FocusFilter: ToolStripFilters.SetFocus(); break;
@@ -2099,7 +2181,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
             case Command.GoToParent: RestoreFileStatusListFocus(() => RevisionGrid?.ExecuteCommand(RevisionGridControl.Command.GoToParent)); break;
             case Command.PullOrFetch: DoPull(pullAction: AppSettings.FormPullAction, isSilent: false); break;
             case Command.Push: UICommands.StartPushDialog(this, pushOnShow: ModifierKeys.HasFlag(Keys.Shift)); break;
-            case Command.CreateBranch: UICommands.StartCreateBranchDialog(this, RevisionGrid.LatestSelectedRevision?.ObjectId); break;
+            case Command.CreateBranch: UICommands.StartCreateBranchDialog(this, RevisionGrid.LatestSelectedRevision?.ObjectId ?? default); break;
             case Command.MergeBranches: UICommands.StartMergeBranchDialog(this, null); break;
             case Command.CreateTag: UICommands.StartCreateTagDialog(this, RevisionGrid.LatestSelectedRevision); break;
             case Command.Rebase: rebaseToolStripMenuItem.PerformClick(); break;
@@ -2131,8 +2213,8 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         {
             if (control is not null)
             {
-                TabPage tabPage = control.Parent as TabPage;
-                if (CommitInfoTabControl.TabPages.IndexOf(tabPage) >= 0)
+                TabPage? tabPage = control.Parent as TabPage;
+                if (CommitInfoTabControl.TabPages.IndexOf(tabPage!) >= 0)
                 {
                     bool alreadyContainedFocus = control.ContainsFocus;
 
@@ -2284,7 +2366,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
             }
         }
 
-        LeftSplitContainer.Panel2Collapsed = !AppSettings.OutputHistoryPanelVisible.Value;
+        LeftSplitContainer.Panel2Collapsed = !AppSettings.OutputHistoryPanelVisible;
 
         // Account for shift by 2px as for RevisionsSplitContainer
         if (!LeftSplitContainer.Panel2Collapsed && LeftSplitContainer.FixedPanel == FixedPanel.Panel2)
@@ -2300,7 +2382,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         }
     }
 
-    private void CommandsToolStripMenuItem_DropDownOpening(object sender, EventArgs e)
+    private void CommandsToolStripMenuItem_DropDownOpening(object? sender, EventArgs e)
     {
         // Most options do not make sense for artificial commits or no revision selected at all
         IReadOnlyList<GitRevision> selectedRevisions = RevisionGrid.GetSelectedRevisions();
@@ -2339,7 +2421,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
             !Module.IsBareRepository();
     }
 
-    private void PullToolStripMenuItemClick(object sender, EventArgs e)
+    private void PullToolStripMenuItemClick(object? sender, EventArgs e)
     {
         this.ForceActivate();
 
@@ -2417,7 +2499,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
                 Validates.NotNull(e.Data);
                 if (!Module.TryResolvePartialCommitId(e.Data, out ObjectId commitId) || !RevisionGrid.SetSelectedRevision(commitId))
                 {
-                    if (commitId is null)
+                    if (commitId.IsZero)
                     {
                         return;
                     }
@@ -2454,17 +2536,17 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         }
     }
 
-    private void SubmoduleToolStripButtonClick(object sender, EventArgs e)
+    private void SubmoduleToolStripButtonClick(object? sender, EventArgs e)
     {
         if (sender is not ToolStripMenuItem menuSender)
         {
             return;
         }
 
-        string path = menuSender.Tag as string;
+        string? path = menuSender.Tag as string;
         if (!Directory.Exists(path))
         {
-            MessageBoxes.SubmoduleDirectoryDoesNotExist(this, path);
+            MessageBoxes.SubmoduleDirectoryDoesNotExist(this, path!);
             return;
         }
 
@@ -2542,7 +2624,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         });
     }
 
-    private void SubmoduleStatusProvider_StatusUpdating(object sender, EventArgs e)
+    private void SubmoduleStatusProvider_StatusUpdating(object? sender, EventArgs e)
     {
         this.InvokeAndForget(() =>
         {
@@ -2551,7 +2633,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         });
     }
 
-    private void SubmoduleStatusProvider_StatusUpdated(object sender, SubmoduleStatusEventArgs e)
+    private void SubmoduleStatusProvider_StatusUpdated(object? sender, SubmoduleStatusEventArgs e)
     {
         this.InvokeAndForget(() =>
         {
@@ -2632,7 +2714,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         infos[result.TopProject.Path] = result.TopProject;
         foreach (ToolStripItem item in _currentSubmoduleMenuItems)
         {
-            string path = item.Tag as string;
+            string? path = item.Tag as string;
             if (string.IsNullOrWhiteSpace(path))
             {
                 // not a submodule
@@ -2665,7 +2747,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
 
     #endregion
 
-    private void toolStripButtonLevelUp_ButtonClick(object sender, EventArgs e)
+    private void toolStripButtonLevelUp_ButtonClick(object? sender, EventArgs e)
     {
         if (Module.SuperprojectModule is not null)
         {
@@ -2679,25 +2761,31 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
 
     /// <summary>
     /// Adds a tab with console interface to Git over the current working copy. Recreates the terminal on tab activation if user exits the shell.
+    /// Uses the configured console emulator (plugin or ConEmu).
     /// </summary>
     private void FillTerminalTab()
     {
-        if (!EnvUtils.RunningOnWindows() || !AppSettings.ShowConEmuTab.Value)
+        if (!AppSettings.ShowConEmuTab)
         {
-            // ConEmu only works on WinNT
             return;
         }
 
+        // If terminal control already exists, just focus it
         if (_terminal is not null)
         {
-            // Terminal already created; give it focus
-            _terminal.Focus();
+            _terminal.FocusTerminal();
             return;
         }
 
         if (_consoleTabPage is not null)
         {
             // Tab page already created
+            return;
+        }
+
+        // Check if there are available console emulators
+        if (_consoleEmulatorsRegistry.AvailableConsoleEmulators.Count == 0)
+        {
             return;
         }
 
@@ -2721,62 +2809,34 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
 
             if (_terminal is null)
             {
-                // Lazy-create on first opening the tab
-                _consoleTabPage.Controls.Clear();
-                _consoleTabPage.Controls.Add(
-                    _terminal = new ConEmuControl
-                    {
-                        Dock = DockStyle.Fill,
-                        IsStatusbarVisible = false
-                    });
+                _terminal = _consoleEmulatorsRegistry.CreateShellRunner();
+                if (_terminal is null)
+                {
+                    return;
+                }
+
+                _terminal.Control.Dock = DockStyle.Fill;
+                _consoleTabPage!.Controls.Add(_terminal.Control);
             }
 
-            // If user has typed "exit" in there, restart the shell; otherwise just return
-            if (_terminal.IsConsoleEmulatorOpen)
+            if (_terminal.IsShellRunning)
             {
+                _terminal.FocusTerminal();
                 return;
             }
 
-            // Create the terminal
-            ConEmuStartInfo startInfo = new()
-            {
-                StartupDirectory = Module.WorkingDir,
-                WhenConsoleProcessExits = WhenConsoleProcessExits.CloseConsoleEmulator
-            };
-
-            string shellType = AppSettings.ConEmuTerminal.Value;
-            startInfo.ConsoleProcessCommandLine = _shellProvider.GetShellCommandLine(shellType);
-
-            // Set path to git in this window (actually, effective with CMD only)
-            if (!string.IsNullOrEmpty(AppSettings.GitCommandValue))
-            {
-                string? dirGit = Path.GetDirectoryName(AppSettings.GitCommandValue);
-                if (!string.IsNullOrEmpty(dirGit))
-                {
-                    startInfo.SetEnv("PATH", dirGit + ";" + "%PATH%");
-                }
-            }
-
-            try
-            {
-                _terminal.Start(startInfo, ThreadHelper.JoinableTaskFactory, AppSettings.ConEmuStyle.Value, AppSettings.ConEmuConsoleFont.Name, AppSettings.ConEmuConsoleFont.Size.ToString(CultureInfo.InvariantCulture));
-            }
-            catch (InvalidOperationException)
-            {
-#if DEBUG
-                MessageBox.Show(@"ConEmu appears to be missing. Please perform a full rebuild and try again.", TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
-#else
-                throw;
-#endif
-            }
+            _terminal.StartShell(Module.WorkingDir);
         };
     }
 
     public void ChangeTerminalActiveFolder(string path)
     {
-        string? shellType = AppSettings.ConEmuTerminal.Value;
-        IShellDescriptor shell = _shellProvider.GetShell(shellType);
-        _terminal?.ChangeFolder(shell, path);
+        if (_terminal?.IsShellRunning is not true)
+        {
+            return;
+        }
+
+        _terminal.ChangeWorkingDirectory(path);
     }
 
     private void menuitemSparseWorkingCopy_Click(object sender, EventArgs e)
@@ -2794,7 +2854,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
 
     private void toggleSplitViewLayout_Click(object sender, EventArgs e)
     {
-        AppSettings.ShowSplitViewLayout = !AppSettings.ShowSplitViewLayout;
+        AppSettings.ShowSplitViewLayout.Value = !AppSettings.ShowSplitViewLayout;
         DiagnosticsClient.TrackEvent("Layout change",
             new Dictionary<string, string> { { nameof(AppSettings.ShowSplitViewLayout), AppSettings.ShowSplitViewLayout.ToString() } });
 
@@ -2828,7 +2888,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         if (!menuCommitInfoPosition.DropDownButtonPressed)
         {
             SetCommitInfoPosition((CommitInfoPosition)(
-                ((int)AppSettings.CommitInfoPosition + 1) %
+                ((int)AppSettings.CommitInfoPosition.Value + 1) %
                 Enum.GetValues<CommitInfoPosition>().Length));
         }
     }
@@ -2844,7 +2904,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
 
     private void SetCommitInfoPosition(CommitInfoPosition position)
     {
-        AppSettings.CommitInfoPosition = position;
+        AppSettings.CommitInfoPosition.Value = position;
         DiagnosticsClient.TrackEvent("Layout change",
             new Dictionary<string, string> { { nameof(AppSettings.CommitInfoPosition), AppSettings.CommitInfoPosition.ToString() } });
 
@@ -2866,7 +2926,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         toggleLeftPanel.Checked = !MainSplitContainer.Panel1Collapsed;
         toggleSplitViewLayout.Checked = AppSettings.ShowSplitViewLayout;
 
-        int commitInfoPositionNumber = (int)AppSettings.CommitInfoPosition;
+        int commitInfoPositionNumber = (int)AppSettings.CommitInfoPosition.Value;
         ToolStripItem selectedMenuItem = menuCommitInfoPosition.DropDownItems[commitInfoPositionNumber];
         menuCommitInfoPosition.Image = selectedMenuItem.Image;
         menuCommitInfoPosition.ToolTipText = selectedMenuItem.Text?.Replace("&", string.Empty);
@@ -2937,7 +2997,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
 
     #endregion
 
-    private void manageWorktreeToolStripMenuItem_Click(object sender, EventArgs e)
+    private void manageWorktreeToolStripMenuItem_Click(object? sender, EventArgs e)
     {
         using FormManageWorktree formManageWorktree = new(UICommands);
         formManageWorktree.ShowDialog(this);
@@ -2947,12 +3007,137 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         }
     }
 
+    private void toolStripWorktrees_ButtonClick(object sender, EventArgs e)
+    {
+        manageWorktreeToolStripMenuItem_Click(sender, e);
+    }
+
+    private void toolStripWorktrees_DropDownOpening(object sender, EventArgs e)
+    {
+        // Show the last completed worktree fetch right away instead of running
+        // `git worktree list` (and its existence probes) on the UI thread, then update the open
+        // menu from a background refresh. External worktree changes (e.g. `git worktree add` in
+        // a terminal) do not trigger a revision refresh, so the cached list alone can be stale.
+        // The refresh joins a fetch already in flight, so repeated openings never start
+        // concurrent probes behind a slow (e.g. disconnected UNC) path.
+        WorktreeListProvider provider = _workTreeListProvider.Value;
+        IReadOnlyList<GitWorktree> shownWorktrees = provider.Worktrees;
+        PopulateWorktreesDropDown(shownWorktrees);
+
+        IGitModule module = Module;
+        CancellationToken cancellationToken = _worktreesDropDownSequence.Next();
+        Task<IReadOnlyList<GitWorktree>> refresh = provider.RefreshWorktreesAsync();
+        this.InvokeAndForget(
+            async () =>
+            {
+                // Also waits for a fetch queued by a refresh meanwhile, so the open menu does not
+                // stay on the older list; the wait is abandoned when the dropdown is reopened.
+                // The fetch runs on the thread pool and does not need the UI thread to complete.
+#pragma warning disable VSTHRD003 // Avoid awaiting foreign Tasks
+                await provider.WaitForNewestFetchAsync(refresh, cancellationToken);
+#pragma warning restore VSTHRD003 // Avoid awaiting foreign Tasks
+
+                await this.SwitchToMainThreadAsync(cancellationToken);
+
+                // Read the published list: it is never a previous repository's list.
+                IReadOnlyList<GitWorktree> worktrees = provider.Worktrees;
+                if (toolStripWorktrees.DropDown.Visible
+                    && ReferenceEquals(Module, module)
+                    && !worktrees.SequenceEqual(shownWorktrees))
+                {
+                    PopulateWorktreesDropDown(worktrees);
+                }
+            },
+            cancellationToken: cancellationToken);
+    }
+
+    private void PopulateWorktreesDropDown(IReadOnlyList<GitWorktree> worktrees)
+    {
+        toolStripWorktrees.DropDown.SuspendLayout();
+        toolStripWorktrees.DropDownItems.Clear();
+
+        string currentWorkingDir = Module.WorkingDir.TrimEnd(Path.DirectorySeparatorChar);
+
+        foreach (GitWorktree worktree in worktrees)
+        {
+            bool isCurrent = string.Equals(
+                worktree.Path.TrimEnd(Path.DirectorySeparatorChar),
+                currentWorkingDir,
+                StringComparison.OrdinalIgnoreCase);
+
+            string displayName = worktree.GetDisplayName(
+                Path.GetFileName(worktree.Path.TrimEnd(Path.DirectorySeparatorChar)));
+            ToolStripMenuItem item = new(displayName)
+            {
+                Tag = worktree.Path,
+                Image = Images.WorkTree,
+                Checked = isCurrent,
+                Enabled = !isCurrent && !worktree.IsDeleted
+            };
+
+            if (worktree.IsDeleted)
+            {
+                item.ForeColor = SystemColors.GrayText;
+            }
+
+            item.Click += WorktreeToolStripMenuItem_Click;
+            toolStripWorktrees.DropDownItems.Add(item);
+        }
+
+        toolStripWorktrees.DropDownItems.Add(new ToolStripSeparator());
+
+        ToolStripMenuItem createItem = new(TranslatedStrings.CreateWorktree, Images.WorkTree);
+        createItem.Click += (_, _) =>
+        {
+            string mainPath = worktrees.Count > 0 ? worktrees[0].Path : Module.WorkingDir;
+            if (UICommands.WorktreeCreate(this, mainPath))
+            {
+                RefreshRevisions();
+            }
+        };
+        toolStripWorktrees.DropDownItems.Add(createItem);
+
+        ToolStripMenuItem pruneItem = new(TranslatedStrings.PruneWorktrees);
+        pruneItem.Click += (_, _) =>
+        {
+            if (UICommands.StartCommandLineProcessDialog(this, command: null, "worktree prune"))
+            {
+                RefreshRevisions();
+            }
+        };
+        toolStripWorktrees.DropDownItems.Add(pruneItem);
+
+        ToolStripMenuItem manageItem = new(TranslatedStrings.ManageWorktrees);
+        manageItem.Click += manageWorktreeToolStripMenuItem_Click;
+        toolStripWorktrees.DropDownItems.Add(manageItem);
+
+        toolStripWorktrees.DropDown.ResumeLayout();
+    }
+
+    private void WorktreeToolStripMenuItem_Click(object? sender, EventArgs e)
+    {
+        if (sender is not ToolStripMenuItem { Tag: string path })
+        {
+            return;
+        }
+
+        if (!Directory.Exists(path))
+        {
+            MessageBoxes.ShowError(this, string.Format(TranslatedStrings.WorktreeDirectoryNotFound, path), TranslatedStrings.Error);
+            return;
+        }
+
+        SetWorkingDir(Path.GetFullPath(path));
+    }
+
     private void undoLastCommitToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        if (AppSettings.DontConfirmUndoLastCommit || MessageBox.Show(this, _undoLastCommitText.Text, _undoLastCommitCaption.Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+        bool confirmed = MessageBoxes.ConfirmSuppressible(this, _undoLastCommitText.Text, _undoLastCommitCaption.Text, AppSettings.DontConfirmUndoLastCommit, icon: TaskDialogIcon.Warning);
+
+        if (confirmed)
         {
             ArgumentString args = Commands.Reset(ResetMode.Soft, "HEAD~1");
-            Module.GitExecutable.GetOutput(args);
+            Module.GitExecutable.RunCommand(args);
             refreshToolStripMenuItem.PerformClick();
             RefreshGitStatusMonitor();
         }
@@ -2981,11 +3166,15 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         public SplitterManager SplitterManager => _form._splitterManager;
         public TabPage TreeTabPage => _form.TreeTabPage;
         public FilterToolBar ToolStripFilters => _form.ToolStripFilters;
+        public CommitInfo.CommitInfo RevisionInfo => _form.RevisionInfo;
+        public TabPage CommitInfoTabPage => _form.CommitInfoTabPage;
+        public ToolStripSplitButton ToolStripWorktrees => _form.toolStripWorktrees;
 
         public void RefreshRevisions() => _form.RefreshRevisions();
+        public void SetWorkingDir(string? path) => _form.SetWorkingDir(path);
     }
 
-    private void FormBrowse_DragDrop(object sender, DragEventArgs e)
+    private void FormBrowse_DragDrop(object? sender, DragEventArgs e)
     {
         HandleDrop(e);
     }
@@ -2998,7 +3187,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         }
 
         {
-            string? itemPath = (e.Data.GetData(DataFormats.Text) ?? e.Data.GetData(DataFormats.UnicodeText)) as string;
+            string? itemPath = (e.Data!.GetData(DataFormats.Text) ?? e.Data.GetData(DataFormats.UnicodeText)) as string;
             if (GetRelativePathExistingInRepo(itemPath) is RelativePath relativePath)
             {
                 fileTree.SelectFileOrFolder(FocusView, relativePath);
@@ -3026,7 +3215,7 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
 
         void FocusView() => CommitInfoTabControl.SelectedTab = TreeTabPage;
 
-        RelativePath? GetRelativePathExistingInRepo(string path)
+        RelativePath? GetRelativePathExistingInRepo(string? path)
         {
             if (path is null
                 || !(File.Exists(path) || Directory.Exists(path))
@@ -3041,9 +3230,9 @@ public sealed partial class FormBrowse : GitModuleForm, IBrowseRepo
         }
     }
 
-    private static void FormBrowse_DragEnter(object sender, DragEventArgs e)
+    private static void FormBrowse_DragEnter(object? sender, DragEventArgs e)
     {
-        if (e.Data.GetDataPresent(DataFormats.FileDrop)
+        if (e.Data!.GetDataPresent(DataFormats.FileDrop)
             || e.Data.GetDataPresent(DataFormats.Text)
             || e.Data.GetDataPresent(DataFormats.UnicodeText))
         {

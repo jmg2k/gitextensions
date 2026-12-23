@@ -1,5 +1,4 @@
 ﻿using CommonTestUtils;
-using FluentAssertions;
 using GitCommands;
 using GitCommands.Remotes;
 using GitUI;
@@ -12,15 +11,15 @@ namespace GitExtensions.UITests.CommandsDialogs;
 public class FormBrowse_LeftPanel_RemotesTests
 {
     // Created once for the fixture
-    private ReferenceRepository _referenceRepository;
+    private ReferenceRepository _referenceRepository = null!;
 
     // Track the original setting value
     private bool _originalShowAuthorAvatarColumn;
     private bool _showAvailableDiffTools;
 
     // Created once for each test
-    private GitUICommands _commands;
-    private IConfigFileRemoteSettingsManager _remotesManager;
+    private GitUICommands _commands = null!;
+    private IConfigFileRemoteSettingsManager _remotesManager = null!;
     private static readonly string[] RemoteNames = ["remote1", "remote5", "remote3", "remote4", "remote2"];
 
     [OneTimeSetUp]
@@ -31,17 +30,17 @@ public class FormBrowse_LeftPanel_RemotesTests
         _showAvailableDiffTools = AppSettings.ShowAvailableDiffTools;
 
         // Stop loading custom diff tools
-        AppSettings.ShowAvailableDiffTools = false;
+        AppSettings.ShowAvailableDiffTools.Value = false;
 
         // We don't want avatars during tests, otherwise we will be attempting to download them from gravatar....
-        AppSettings.ShowAuthorAvatarColumn = false;
+        AppSettings.ShowAuthorAvatarColumn.Value = false;
     }
 
     [OneTimeTearDown]
     public void OneTimeTearDown()
     {
-        AppSettings.ShowAuthorAvatarColumn = _originalShowAuthorAvatarColumn;
-        AppSettings.ShowAvailableDiffTools = _showAvailableDiffTools;
+        AppSettings.ShowAuthorAvatarColumn.Value = _originalShowAuthorAvatarColumn;
+        AppSettings.ShowAvailableDiffTools.Value = _showAvailableDiffTools;
     }
 
     [SetUp]
@@ -169,15 +168,16 @@ public class FormBrowse_LeftPanel_RemotesTests
         _remotesManager.ToggleRemoteState(nodeText, true);
     }
 
-    private static TreeNode GetRemoteNode(FormBrowse form)
+    private static async Task<TreeNode> GetRemoteNodeAsync(FormBrowse form)
     {
-        ClassicAssert.IsFalse(form.MainSplitContainer.Panel1Collapsed);
+        form.MainSplitContainer.Panel1Collapsed.Should().BeFalse();
 
-        // Await all async operation such as load of branches and remotes in the left panel
-        AsyncTestHelper.JoinPendingOperations();
+        // Await all async operation such as load of branches and remotes in the left panel.
+        // The message loop must keep running, because the tree view is filled when the UI thread is idle.
+        await AsyncTestHelper.JoinPendingOperationsAsync(AsyncTestHelper.UnexpectedTimeout);
 
         GitUI.UserControls.NativeTreeView treeView = form.GetTestAccessor().RepoObjectsTree.GetTestAccessor().TreeView;
-        TreeNode remotesNode = treeView.Nodes.OfType<TreeNode>().FirstOrDefault(n => n.Text == TranslatedStrings.Remotes);
+        TreeNode? remotesNode = treeView.Nodes.OfType<TreeNode>().FirstOrDefault(n => n.Text == TranslatedStrings.Remotes);
         remotesNode.Should().NotBeNull();
 
         return remotesNode;
@@ -186,10 +186,9 @@ public class FormBrowse_LeftPanel_RemotesTests
     private void RunRepoObjectsTreeTest(Action<TreeNode> testDriver)
     {
         RunFormTest(
-            form =>
+            async form =>
             {
-                testDriver(GetRemoteNode(form));
-                return Task.CompletedTask;
+                testDriver(await GetRemoteNodeAsync(form));
             });
     }
 

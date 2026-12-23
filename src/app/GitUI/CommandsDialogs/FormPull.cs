@@ -228,7 +228,7 @@ public sealed partial class FormPull : GitExtensionsDialog
             selectedRemoteName = Module.GetSetting(string.Format(SettingKeyString.BranchRemote, _branch));
         }
 
-        ConfigFileRemote currentBranchRemote = remotes.FirstOrDefault(x => StringComparer.OrdinalIgnoreCase.Equals(x.Name, selectedRemoteName));
+        ConfigFileRemote? currentBranchRemote = remotes.FirstOrDefault(x => StringComparer.OrdinalIgnoreCase.Equals(x.Name, selectedRemoteName));
         if (currentBranchRemote is not null)
         {
             _NO_TRANSLATE_Remotes.SelectedItem = currentBranchRemote;
@@ -261,12 +261,7 @@ public sealed partial class FormPull : GitExtensionsDialog
                 messageBoxTitle = string.Format(_pruneFromCaption.Text, remote);
             }
 
-            bool isActionConfirmed = AppSettings.DontConfirmFetchAndPruneAll
-                                     || MessageBox.Show(
-                                         owner,
-                                         _pullFetchPruneAllConfirmation.Text,
-                                         messageBoxTitle,
-                                         MessageBoxButtons.YesNo) == DialogResult.Yes;
+            bool isActionConfirmed = MessageBoxes.ConfirmSuppressible(owner ?? this, _pullFetchPruneAllConfirmation.Text, messageBoxTitle, AppSettings.DontConfirmFetchAndPruneAll);
 
             if (!isActionConfirmed)
             {
@@ -290,15 +285,21 @@ public sealed partial class FormPull : GitExtensionsDialog
 
     private void MergetoolClick(object sender, EventArgs e)
     {
-        Module.RunMergeTool();
-
-        if (MessageBox.Show(this, _allMergeConflictSolvedQuestion.Text, _allMergeConflictSolvedQuestionCaption.Text,
-                            MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        this.InvokeAndForget(async () =>
         {
-            return;
-        }
+            using (FormBusyScope.Enter(this))
+            {
+                await Task.Run(() => Module.RunMergeTool());
+            }
 
-        UICommands.StartCommitDialog(this);
+            if (MessageBoxes.Show(this, _allMergeConflictSolvedQuestion.Text, _allMergeConflictSolvedQuestionCaption.Text,
+                                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            {
+                return;
+            }
+
+            UICommands.StartCommitDialog(this);
+        });
     }
 
     private void BranchesDropDown(object sender, EventArgs e)
@@ -396,7 +397,7 @@ public sealed partial class FormPull : GitExtensionsDialog
             page.Buttons.Add(btnCheckout);
             page.Buttons.Add(btnContinue);
 
-            TaskDialogButton result = TaskDialog.ShowDialog(owner?.Handle ?? default, page);
+            TaskDialogButton result = TaskDialog.ShowDialog(owner?.Handle ?? Handle, page);
             if (result == TaskDialogButton.Cancel)
             {
                 return DialogResult.Cancel;
@@ -480,19 +481,19 @@ public sealed partial class FormPull : GitExtensionsDialog
         {
             if (PullFromUrl.Checked && string.IsNullOrEmpty(comboBoxPullSource.Text))
             {
-                MessageBox.Show(this, _selectSourceDirectory.Text, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBoxes.Show(this, _selectSourceDirectory.Text, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
             }
 
             if (PullFromRemote.Checked && string.IsNullOrEmpty(_NO_TRANSLATE_Remotes.Text) && !IsPullAll())
             {
-                MessageBox.Show(this, _selectRemoteRepository.Text, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBoxes.Show(this, _selectRemoteRepository.Text, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
             }
 
             if (!Fetch.Checked && Branches.Text == "*")
             {
-                MessageBox.Show(this, _fetchAllBranchesCanOnlyWithFetch.Text, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBoxes.Show(this, _fetchAllBranchesCanOnlyWithFetch.Text, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
             }
 
@@ -522,7 +523,7 @@ public sealed partial class FormPull : GitExtensionsDialog
                 // If the "Update submodules on checkout" option is `true`, initialize and update
                 // all submodules. If it's `false` don't initialize/update the submodules. If it's
                 // indeterminate, ask the user what they'd like to do.
-                if (AppSettings.UpdateSubmodulesOnCheckout ?? AppSettings.DontConfirmUpdateSubmodulesOnCheckout ?? AskIfSubmodulesShouldBeInitialized())
+                if (AppSettings.UpdateSubmodulesOnCheckout.Value ?? AppSettings.DontConfirmUpdateSubmodulesOnCheckout.Value ?? AskIfSubmodulesShouldBeInitialized())
                 {
                     UICommands.StartUpdateSubmodulesDialog(this);
                 }
@@ -542,7 +543,7 @@ public sealed partial class FormPull : GitExtensionsDialog
 
             bool AskIfSubmodulesShouldBeInitialized()
             {
-                return MessageBox.Show(this, _questionInitSubmodules.Text, _questionInitSubmodulesCaption.Text,
+                return MessageBoxes.Show(this, _questionInitSubmodules.Text, _questionInitSubmodulesCaption.Text,
                            MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
             }
         }
@@ -582,14 +583,17 @@ public sealed partial class FormPull : GitExtensionsDialog
                     {
                         Text = TranslatedStrings.DontShowAgain
                     },
+                    AllowCancel = true,
                     SizeToContent = true
                 };
 
-                messageBoxResult = TaskDialog.ShowDialog(owner?.Handle ?? IntPtr.Zero, page) == TaskDialogButton.Yes;
+                TaskDialogButton answer = TaskDialog.ShowDialog(owner?.Handle ?? Handle, page);
+                messageBoxResult = answer == TaskDialogButton.Yes;
 
-                if (page.Verification.Checked)
+                // Dismissing the dialog is not an answer, so it must not be remembered as one
+                if (page.Verification.Checked && answer != TaskDialogButton.Cancel)
                 {
-                    AppSettings.AutoPopStashAfterPull = messageBoxResult;
+                    AppSettings.AutoPopStashAfterPull.Value = messageBoxResult;
                 }
             }
 
@@ -628,12 +632,12 @@ public sealed partial class FormPull : GitExtensionsDialog
 
     private void UpdateSettingsDuringPull()
     {
-        AppSettings.FormPullAction =
+        AppSettings.FormPullAction.Value =
             Merge.Checked ? GitPullAction.Merge :
             Rebase.Checked ? GitPullAction.Rebase :
-            Fetch.Checked ? AppSettings.FormPullAction = GitPullAction.Fetch : GitPullAction.Default;
+            Fetch.Checked ? AppSettings.FormPullAction.Value = GitPullAction.Fetch : GitPullAction.Default;
 
-        AppSettings.AutoStash = AutoStash.Checked;
+        AppSettings.AutoStash.Value = AutoStash.Checked;
     }
 
     private DialogResult ShouldRebaseMergeCommit()
@@ -643,7 +647,7 @@ public sealed partial class FormPull : GitExtensionsDialog
         // ask only if exists commit not pushed to remote yet
         if (Rebase.Checked && PullFromRemote.Checked && MergeCommitExists())
         {
-            dialogResult = MessageBox.Show(this, _areYouSureYouWantToRebaseMerge.Text,
+            dialogResult = MessageBoxes.Show(this, _areYouSureYouWantToRebaseMerge.Text,
                                               _areYouSureYouWantToRebaseMergeCaption.Text,
                                               MessageBoxButtons.YesNoCancel,
                                               MessageBoxIcon.Warning,
@@ -911,7 +915,7 @@ public sealed partial class FormPull : GitExtensionsDialog
 
             if (IsPullAll())
             {
-                foreach (ConfigFileRemote remote in (IEnumerable<ConfigFileRemote>)_NO_TRANSLATE_Remotes.DataSource)
+                foreach (ConfigFileRemote remote in (IEnumerable<ConfigFileRemote>)_NO_TRANSLATE_Remotes.DataSource!)
                 {
                     if (!string.IsNullOrWhiteSpace(remote.Name) && remote.Name != AllRemotes)
                     {

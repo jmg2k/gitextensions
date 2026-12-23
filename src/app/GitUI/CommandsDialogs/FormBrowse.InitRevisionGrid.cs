@@ -1,5 +1,6 @@
 ﻿using GitCommands;
 using GitExtensions.Extensibility.Git;
+using GitExtUtils;
 using GitUI.Properties;
 
 namespace GitUI.CommandsDialogs;
@@ -8,15 +9,16 @@ partial class FormBrowse
 {
     // This file is dedicated to init logic for FormBrowse revisiong grid control
 
-    private void InitRevisionGrid(ObjectId? selectedId, ObjectId? firstId, bool isFileHistoryMode)
+    private void InitRevisionGrid(ObjectId selectedId, ObjectId firstId, bool isFileHistoryMode)
     {
         RevisionGrid.ArtificialChanged += (_, _) => RefreshGitStatusMonitor();
 
-        RevisionGrid.IndexWatcher.Changed += (_, args) =>
+        RevisionGrid.IndexWatcher.Changed += (_, _) =>
         {
-            bool indexChanged = args.IsIndexChanged;
+            // Evaluate the state on the UI thread, not when the notification was raised:
+            // A notification from the thread pool can be applied after an inline Reset() by the refresh.
             this.InvokeAndForget(() =>
-                RefreshButton.Image = indexChanged && AppSettings.ShowGitStatusInBrowseToolbar && Module.IsValidGitWorkingDir()
+                RefreshButton.Image = RevisionGrid.IndexWatcher.IndexChanged && AppSettings.ShowGitStatusInBrowseToolbar && Module.IsValidGitWorkingDir()
                     ? Images.ReloadRevisionsDirty
                     : Images.ReloadRevisions);
         };
@@ -65,6 +67,8 @@ partial class FormBrowse
 
         RevisionGrid.RevisionsLoaded += (sender, e) =>
         {
+            UICommands.GetRequiredService<IRepositoryHistoryUIService>().TriggerBranchNameCacheUpdate();
+
             if (sender is null || MainSplitContainer.Panel1Collapsed)
             {
                 // - the event is either not originated from the revision grid, or

@@ -1,5 +1,4 @@
 ﻿using CommonTestUtils;
-using FluentAssertions;
 using GitCommands;
 using GitExtensions.Extensibility.Git;
 using GitExtensions.UITests;
@@ -9,14 +8,22 @@ using GitUI.CommandsDialogs;
 namespace GitUITests.GitUICommandsTests;
 
 [Apartment(ApartmentState.STA)]
-[TestFixture]
 public sealed class RunCommandTests
 {
+    private const string CompareCommand = "compare";
+    private const string FirstFullShaPlaceholder = "<first-full-sha>";
+    private const string FirstShortShaPlaceholder = "<first-short-sha>";
+    private const string SecondFullShaPlaceholder = "<second-full-sha>";
+    private const string NonexistentFullSha = "0123456789abcdef0123456789abcdef01234567";
+    private const int ShortShaLength = 7;
+    private const string CompareBranchName = "compare-base";
+    private const string CompareTagName = "compare-tag";
+
     // Created once for the fixture
-    private ReferenceRepository _referenceRepository;
+    private ReferenceRepository _referenceRepository = null!;
 
     // Created once for each test
-    private GitUICommands _commands;
+    private GitUICommands _commands = null!;
 
     [OneTimeSetUp]
     public void OneTimeSetUp()
@@ -35,8 +42,8 @@ public sealed class RunCommandTests
         _referenceRepository.Module.GitExecutable.RunCommand("config --local diff.guitool cmd").Should().BeTrue();
         _referenceRepository.Module.GitExecutable.RunCommand("config --local merge.guitool cmd").Should().BeTrue();
 
-        AppSettings.UseConsoleEmulatorForCommands = false;
-        AppSettings.CloseProcessDialog = true;
+        AppSettings.UseConsoleEmulatorForCommands.Value = false;
+        AppSettings.CloseProcessDialog.Value = true;
         AppSettings.UseBrowseForFileHistory.Value = false;
 
         _commands = new GitUICommands(GlobalServiceContainer.CreateDefaultMockServiceContainer(), _referenceRepository.Module);
@@ -51,7 +58,7 @@ public sealed class RunCommandTests
     [Test]
     public void RunCommandBasedOnArgument_should_throw_on_null_args()
     {
-        ((Action)(() => _commands.GetTestAccessor().RunCommandBasedOnArgument(null)))
+        ((Action)(() => _commands.GetTestAccessor().RunCommandBasedOnArgument(null!)))
             .Should().Throw<NullReferenceException>();
     }
 
@@ -146,6 +153,84 @@ public sealed class RunCommandTests
     public void RunCommandBasedOnArgument_commit()
         => RunCommandBasedOnArgument<FormCommit>(["ge.exe", "commit"]);
 
+    [TestCase(FirstFullShaPlaceholder, SecondFullShaPlaceholder)]
+    [TestCase(FirstShortShaPlaceholder, "HEAD")]
+    [TestCase(CompareBranchName, "HEAD")]
+    [TestCase(CompareTagName, "HEAD")]
+    [TestCase("HEAD~1", SecondFullShaPlaceholder)]
+    public void RunCommandBasedOnArgument_compare_should_open_FormDiff(string firstArg, string secondArg)
+    {
+        string firstCommit = _referenceRepository.CommitHash ?? throw new InvalidOperationException("The reference repository has no commit.");
+        string secondCommit = _referenceRepository.CreateCommit("second commit", "second content");
+        _referenceRepository.CreateBranch(CompareBranchName, firstCommit);
+        _referenceRepository.CreateAnnotatedTag(CompareTagName, firstCommit, "annotated tag");
+
+        firstArg = ReplacePlaceholders(firstArg);
+        secondArg = ReplacePlaceholders(secondArg);
+
+        RunCommandBasedOnArgument<FormDiff>(["ge.exe", CompareCommand, firstArg, secondArg], runTest: form =>
+        {
+            FormDiff.TestAccessor accessor = form.GetTestAccessor();
+            accessor.FirstId.Should().Be(ObjectId.Parse(firstCommit));
+            accessor.SecondId.Should().Be(ObjectId.Parse(secondCommit));
+            GetText(form, "lblFirstCommit").Should().Be(ExpectedDisplayString(firstArg, firstCommit));
+            GetText(form, "lblSecondCommit").Should().Be(ExpectedDisplayString(secondArg, secondCommit));
+        });
+
+        return;
+
+        static string ExpectedDisplayString(string arg, string commit)
+            => commit.StartsWith(arg, StringComparison.OrdinalIgnoreCase) ? ObjectId.Parse(commit).ToShortString() : arg;
+
+        string ReplacePlaceholders(string arg)
+            => arg switch
+            {
+                FirstFullShaPlaceholder => firstCommit,
+                FirstShortShaPlaceholder => firstCommit[..ShortShaLength],
+                SecondFullShaPlaceholder => secondCommit,
+                _ => arg
+            };
+    }
+
+    [TestCase("no-such-revision", "HEAD")]
+    [TestCase("HEAD", "no-such-revision")]
+    [TestCase(NonexistentFullSha, "HEAD")]
+    [TestCase("HEAD", NonexistentFullSha)]
+    public void RunCommandBasedOnArgument_compare_should_return_false_on_unknown_revision(string firstArg, string secondArg)
+    {
+        _commands.GetTestAccessor().RunCommandBasedOnArgument(["ge.exe", CompareCommand, firstArg, secondArg])
+            .Should().BeFalse();
+        Application.OpenForms.OfType<FormDiff>().Should().BeEmpty();
+    }
+
+    [Test]
+    public void RunCommandBasedOnArgument_compare_should_return_false_on_full_sha_of_non_commit()
+    {
+        string treeSha = _referenceRepository.Module.GitExecutable.GetOutput("rev-parse HEAD^{tree}").Trim();
+        ObjectId.TryParse(treeSha, out _).Should().BeTrue();
+
+        _commands.GetTestAccessor().RunCommandBasedOnArgument(["ge.exe", CompareCommand, treeSha, "HEAD"])
+            .Should().BeFalse();
+        Application.OpenForms.OfType<FormDiff>().Should().BeEmpty();
+    }
+
+    [Test]
+    public void RunCommandBasedOnArgument_compare_should_return_false_without_revisions()
+    {
+        _commands.GetTestAccessor().RunCommandBasedOnArgument(["ge.exe", CompareCommand])
+            .Should().BeFalse();
+        Application.OpenForms.OfType<FormDiff>().Should().BeEmpty();
+    }
+
+    [TestCase("HEAD")]
+    [TestCase("HEAD", "HEAD", "HEAD")]
+    public void RunCommandBasedOnArgument_compare_should_return_false_on_wrong_number_of_revisions(params string[] revisions)
+    {
+        _commands.GetTestAccessor().RunCommandBasedOnArgument(["ge.exe", CompareCommand, .. revisions])
+            .Should().BeFalse();
+        Application.OpenForms.OfType<FormDiff>().Should().BeEmpty();
+    }
+
     [Test]
     public void RunCommandBasedOnArgument_difftool_returns_false_on_missing_argument()
     {
@@ -176,7 +261,7 @@ public sealed class RunCommandTests
         List<string> args = ["ge.exe", command, "filename"];
         if (commit)
         {
-            args.Add(_referenceRepository.CommitHash);
+            args.Add(_referenceRepository.CommitHash!);
             if (filter)
             {
                 args.Add("--filter-by-revision");
@@ -184,7 +269,7 @@ public sealed class RunCommandTests
         }
 
         RunCommandBasedOnArgument<FormFileHistory>([.. args],
-            runTest: form => form.FindDescendantOfType<FullBleedTabControl>(_ => true).SelectedTab.Text.Should().Be(expectedTab));
+            runTest: form => form.FindDescendantOfType<FullBleedTabControl>(_ => true)!.SelectedTab!.Text.Should().Be(expectedTab));
     }
 
     [Test]
@@ -202,7 +287,7 @@ public sealed class RunCommandTests
         ];
         (bool commitValid, bool filter, bool filterValid) = invalidVariants[invalidVariant];
 
-        List<string> args = ["ge.exe", command, "filename", commitValid ? _referenceRepository.CommitHash : "no-commit"];
+        List<string> args = ["ge.exe", command, "filename", commitValid ? _referenceRepository.CommitHash! : "no-commit"];
         if (filter)
         {
             args.Add(filterValid ? "--filter-by-revision" : "invalid");
@@ -290,7 +375,7 @@ public sealed class RunCommandTests
             while (true)
             {
                 await UITest.WaitForIdleAsync();
-                FormPull formPull = Application.OpenForms.OfType<FormPull>().FirstOrDefault();
+                FormPull? formPull = Application.OpenForms.OfType<FormPull>().FirstOrDefault();
                 if (formPull is not null)
                 {
                     formPull.Close();
@@ -301,7 +386,7 @@ public sealed class RunCommandTests
             while (true)
             {
                 await UITest.WaitForIdleAsync();
-                FormPush formPush = Application.OpenForms.OfType<FormPush>().FirstOrDefault();
+                FormPush? formPush = Application.OpenForms.OfType<FormPush>().FirstOrDefault();
                 if (formPush is not null)
                 {
                     formPush.Close();
@@ -336,7 +421,7 @@ public sealed class RunCommandTests
     public void RunCommandBasedOnArgument_unsupported(string command)
         => RunCommandBasedOnArgument<FormCommandlineHelp>(["ge.exe", command]);
 
-    private void RunCommandBasedOnArgument<TForm>(string[] args, bool expectedResult = true, Action<TForm> runTest = null) where TForm : Form
+    private void RunCommandBasedOnArgument<TForm>(string[] args, bool expectedResult = true, Action<TForm>? runTest = null) where TForm : Form
     {
         UITest.RunForm<TForm>(
             showForm: () => _commands.GetTestAccessor().RunCommandBasedOnArgument(args).Should().Be(expectedResult),
@@ -349,8 +434,12 @@ public sealed class RunCommandTests
     }
 
     private static void ClickButton(Form form, string buttonName)
-        => form.FindDescendantOfType<Button>(button => button.Name == buttonName).PerformClick();
+        => form.FindDescendantOfType<Button>(button => button.Name == buttonName)!.PerformClick();
+
+    private static string GetText(Form form, string controlName)
+        => (form.FindDescendantOfType<Control>(control => control.Name == controlName)
+            ?? throw new InvalidOperationException($"Control '{controlName}' not found.")).Text;
 
     private static void SetText(Form form, string controlName, string value)
-        => form.FindDescendantOfType<Control>(control => control.Name == controlName).Text = value;
+        => form.FindDescendantOfType<Control>(control => control.Name == controlName)!.Text = value;
 }

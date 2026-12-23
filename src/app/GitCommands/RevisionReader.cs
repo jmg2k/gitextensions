@@ -1,6 +1,4 @@
-﻿#nullable enable
-
-using System.Buffers.Text;
+﻿using System.Buffers.Text;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
@@ -10,8 +8,6 @@ using GitExtensions.Extensibility.Git;
 using GitExtUtils;
 using GitUI;
 using GitUIPluginInterfaces;
-using Microsoft.Toolkit.HighPerformance;
-using Microsoft.Toolkit.HighPerformance.Buffers;
 using Microsoft.VisualStudio.Threading;
 
 namespace GitCommands;
@@ -56,8 +52,12 @@ public sealed class RevisionReader
     // Include Git Notes for the commit
     private bool _hasNotes;
 
-    // Buffer to decode subject
+    // Reusable buffer for decoding byte spans to chars (names, emails, subject, body)
     private char[] _decodeBuffer = new char[4096];
+
+    // Per-instance string pool for deduplicating author/committer names and emails
+    private readonly HashSet<string>.AlternateLookup<ReadOnlySpan<char>> _stringPool
+        = new HashSet<string>(StringComparer.Ordinal).GetAlternateLookup<ReadOnlySpan<char>>();
 
     public RevisionReader(IGitModule module, bool allBodies = false)
         : this(module, module.LogOutputEncoding, allBodies ? 0 : GetUnixTimeForOffset(_offsetDaysForOldestBody))
@@ -178,11 +178,13 @@ public sealed class RevisionReader
     public async Task<GitRevision?> GetRevisionAsync(string commitHash, bool hasNotes, bool throwOnError, CancellationToken cancellationToken)
     {
         // output can be cached if git-notes is not included and hash is a sha.
-        bool doCacheGitOutput = ObjectId.TryParse(commitHash, out ObjectId? objectId) && !hasNotes;
-        if (objectId?.IsArtificial is true)
+        bool isValidSha = ObjectId.TryParse(commitHash, out ObjectId objectId);
+        if (isValidSha && objectId.IsArtificial)
         {
             throw new InvalidOperationException(nameof(commitHash));
         }
+
+        bool doCacheGitOutput = isValidSha && !hasNotes;
 
         GitArgumentBuilder arguments = new("log")
         {
@@ -222,7 +224,7 @@ public sealed class RevisionReader
 
             await standardOutputTask;
             standardOutputBuffer.Position = 0;
-            commandBytes = standardOutputBuffer.SplitLogOutput().SingleOrDefault();
+            commandBytes = GetFirstLogRecord(standardOutputBuffer);
         }
 
         GitRevision? revision;
@@ -353,9 +355,9 @@ public sealed class RevisionReader
 
     private static void AddAutoStash(string workingDirGitDir, IObserver<IReadOnlyList<GitRevision>> subject, string autostashLabel)
     {
-        string autoStashFileName = Path.Combine(workingDirGitDir, "rebase-merge/autostash");
+        string autoStashFileName = Path.Join(workingDirGitDir, "rebase-merge/autostash");
         if (!File.Exists(autoStashFileName)
-            || !ObjectId.TryParse(File.ReadLines(autoStashFileName).FirstOrDefault(), out ObjectId? autoStashCommitId))
+            || !ObjectId.TryParse(File.ReadLines(autoStashFileName).FirstOrDefault(), out ObjectId autoStashCommitId))
         {
             return;
         }
@@ -369,9 +371,9 @@ public sealed class RevisionReader
             Subject = autostashLabel
         };
 
-        string origHeadFileName = Path.Combine(workingDirGitDir, "rebase-merge/orig-head");
+        string origHeadFileName = Path.Join(workingDirGitDir, "rebase-merge/orig-head");
         if (File.Exists(origHeadFileName)
-            && ObjectId.TryParse(File.ReadLines(origHeadFileName).FirstOrDefault(), out ObjectId? origHeadCommitId))
+            && ObjectId.TryParse(File.ReadLines(origHeadFileName).FirstOrDefault(), out ObjectId origHeadCommitId))
         {
             autoStashRevision.ParentIds = [origHeadCommitId];
         }
@@ -420,7 +422,7 @@ public sealed class RevisionReader
         // The first 40 bytes are the revision ID and the tree ID back to back
         ReadOnlyMemory<byte> commitHash = buffer.Slice(0, ObjectId.Sha1CharCount);
         ReadOnlySpan<byte> commitHashSpan = commitHash.Span;
-        ObjectId? objectId;
+        ObjectId objectId;
         if (_cache is not null && commitHashSpan.SequenceEqual(_cache.Value.buffer.Span))
         {
             objectId = _cache.Value.objectId;
@@ -436,7 +438,7 @@ public sealed class RevisionReader
         }
 
         ReadOnlyMemory<byte> parentCommitHash = buffer.Slice(ObjectId.Sha1CharCount, ObjectId.Sha1CharCount);
-        if (!ObjectId.TryParse(parentCommitHash.Span, out ObjectId? treeId))
+        if (!ObjectId.TryParse(parentCommitHash.Span, out ObjectId treeId))
         {
             ParseAssert($"Log parse error, object id: {buffer.Length}({parentCommitHash}");
             revision = default;
@@ -488,7 +490,7 @@ public sealed class RevisionReader
             for (int parentIndex = 0; parentIndex < noParents; parentIndex++)
             {
                 ReadOnlyMemory<byte> hashParent = buffer.Slice(offset, ObjectId.Sha1CharCount);
-                if (!ObjectId.TryParse(hashParent.Span, out ObjectId? parentId))
+                if (!ObjectId.TryParse(hashParent.Span, out ObjectId parentId))
                 {
                     ParseAssert($"Log parse error, parent {parentIndex} for {objectId}");
                     revision = default;
@@ -536,7 +538,7 @@ public sealed class RevisionReader
         revision = new GitRevision(objectId)
         {
             ParentIds = parentIds,
-            TreeGuid = treeId,
+            TreeId = treeId,
 
             Author = GetNextLine(bufferSpan),
             AuthorEmail = GetNextLine(bufferSpan),
@@ -549,18 +551,7 @@ public sealed class RevisionReader
         // Body is occasionally big, like linux repo has 35K bytes, the buffer is over 100K
         // Use a backing buffer on the heap
         int maxChars = _logOutputEncoding.GetMaxByteCount(buffer.Slice(offset).Length);
-        if (maxChars > _decodeBuffer.Length)
-        {
-            // Default should be sufficient for most repos, Linux though has
-            // unencoded of 36K, which results in maxChars being greater than 100K
-            int newSize = _decodeBuffer.Length;
-            while (newSize < maxChars)
-            {
-                newSize *= 2;
-            }
-
-            _decodeBuffer = new char[newSize];
-        }
+        EnsureDecodeBufferSize(maxChars);
 
         int decodedLength = _logOutputEncoding.GetChars(bufferSpan.Slice(offset), _decodeBuffer);
         Span<char> decoded = _decodeBuffer.AsSpan(0, decodedLength).TrimEnd();
@@ -639,7 +630,7 @@ public sealed class RevisionReader
 
         return true;
 
-        // Authors etc are limited, use a shared string pool
+        // Authors etc are limited, use a per-instance string pool to deduplicate
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         string? GetNextLine(in ReadOnlySpan<byte> s)
         {
@@ -657,7 +648,21 @@ public sealed class RevisionReader
 
             ReadOnlySpan<byte> r = s.Slice(offset, lineLength);
             offset += lineLength + 1;
-            return StringPool.Shared.GetOrAdd(r, _logOutputEncoding);
+
+            int maxCharCount = _logOutputEncoding.GetMaxCharCount(r.Length);
+            EnsureDecodeBufferSize(maxCharCount);
+
+            int charCount = _logOutputEncoding.GetChars(r, _decodeBuffer);
+            ReadOnlySpan<char> decoded = _decodeBuffer.AsSpan(0, charCount);
+
+            if (_stringPool.TryGetValue(decoded, out string? existing))
+            {
+                return existing;
+            }
+
+            string newStr = new(decoded);
+            _stringPool.Add(newStr);
+            return newStr;
         }
 
         void ParseAssert(string message)
@@ -685,6 +690,47 @@ public sealed class RevisionReader
     internal TestAccessor GetTestAccessor()
         => new(this);
 
+    private static ReadOnlyMemory<byte> GetFirstLogRecord(Stream standardOutput)
+    {
+        ReadOnlyMemory<byte> firstRecord = ReadOnlyMemory<byte>.Empty;
+        bool isFirst = true;
+        foreach (ReadOnlyMemory<byte> record in standardOutput.SplitLogOutput())
+        {
+            // Copy: SplitLogOutput reuses its buffer, so yielded memory may be overwritten by later reads
+            if (isFirst)
+            {
+                firstRecord = record.ToArray();
+                isFirst = false;
+            }
+            else
+            {
+                string trailingOutput = GitModule.LosslessEncoding.GetString(record.ToArray());
+                if (!string.IsNullOrWhiteSpace(trailingOutput))
+                {
+                    Trace.WriteLine($"Ignoring unexpected trailing git log output: {trailingOutput}");
+                }
+            }
+        }
+
+        return firstRecord;
+    }
+
+    private void EnsureDecodeBufferSize(int requiredLength)
+    {
+        if (requiredLength <= _decodeBuffer.Length)
+        {
+            return;
+        }
+
+        int newSize = _decodeBuffer.Length;
+        while (newSize < requiredLength)
+        {
+            newSize *= 2;
+        }
+
+        _decodeBuffer = new char[newSize];
+    }
+
     internal readonly struct TestAccessor
     {
         private readonly RevisionReader _revisionReader;
@@ -711,6 +757,9 @@ public sealed class RevisionReader
 
         internal bool TryParseRevision(ReadOnlyMemory<byte> chunk, [NotNullWhen(returnValue: true)] out GitRevision? revision) =>
             _revisionReader.TryParseRevision(chunk, out revision);
+
+        internal static ReadOnlyMemory<byte> ReadFirstLogRecord(Stream standardOutput) =>
+            GetFirstLogRecord(standardOutput);
 
         internal int NoOfParseError
         {

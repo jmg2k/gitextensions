@@ -1,3 +1,5 @@
+using System;
+
 namespace NetSpell.SpellChecker.Dictionary.Affix;
 
 /// <summary>
@@ -137,7 +139,7 @@ public static class AffixUtility
         bool end = false;   /* end condition indicator */
         int num = 0;    /* number of conditions */
 
-        char[] memberChars = new char[200];
+        Span<char> memberChars = stackalloc char[200];
         int numMember = 0;   /* number of member in group */
 
         foreach (char cond in conditionText)
@@ -252,27 +254,18 @@ public static class AffixUtility
             && (tempLength + entry.StripCharacters.Length >= entry.ConditionCount)
             && word.StartsWith(entry.AddCharacters))
         {
-            // word with out affix
-            string tempWord = word[entry.AddCharacters.Length..];
-
-            // add back strip chars
-            tempWord = entry.StripCharacters + tempWord;
+            // strip chars plus word without affix
+            string tempWord = $"{entry.StripCharacters}{word.AsSpan(entry.AddCharacters.Length)}";
 
             // check that this is valid
-            int passCount = 0;
             for (int i = 0; i < entry.ConditionCount; i++)
             {
                 int charCode = tempWord[i];
-                if ((entry.Condition[charCode] & (1 << i)) == (1 << i))
-                {
-                    passCount++;
-                }
+                if ((entry.Condition[charCode] & (1 << i)) != (1 << i))
+                    return word; // not valid
             }
 
-            if (passCount == entry.ConditionCount)
-            {
-                return tempWord;
-            }
+            return tempWord;
         }
 
         return word;
@@ -304,27 +297,18 @@ public static class AffixUtility
             && (tempLength + entry.StripCharacters.Length >= entry.ConditionCount)
             && word.EndsWith(entry.AddCharacters))
         {
-            // word with out affix
-            string tempWord = word[..tempLength];
-
-            // add back strip chars
-            tempWord += entry.StripCharacters;
+            // word without affix plus strip chars
+            string tempWord = $"{word.AsSpan(0, tempLength)}{entry.StripCharacters}";
 
             // check that this is valid
-            int passCount = 0;
             for (int i = 0; i < entry.ConditionCount; i++)
             {
                 int charCode = tempWord[^(entry.ConditionCount - i)];
-                if ((entry.Condition[charCode] & (1 << i)) == (1 << i))
-                {
-                    passCount++;
-                }
+                if ((entry.Condition[charCode] & (1 << i)) != (1 << i))
+                    return word; // not valid
             }
 
-            if (passCount == entry.ConditionCount)
-            {
-                return tempWord;
-            }
+            return tempWord;
         }
 
         return word;

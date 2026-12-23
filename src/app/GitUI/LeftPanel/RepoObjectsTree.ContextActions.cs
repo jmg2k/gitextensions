@@ -1,6 +1,8 @@
 ﻿using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using GitCommands;
 using GitExtensions.Extensibility.Git;
+using GitExtUtils;
 using GitExtUtils.GitUI.Theming;
 using GitUI.CommandsDialogs;
 using GitUI.LeftPanel.ContextMenu;
@@ -58,10 +60,11 @@ partial class RepoObjectsTree : IMenuItemFactory
 
     private void EnableMoveTreeUpDownContexMenu(bool hasSingleSelection, NodeBase? selectedNode)
     {
-        bool isSingleTreeSelected = hasSingleSelection && selectedNode is Tree;
+        // The Bisect tree is always the first one and cannot be moved.
+        bool isSingleTreeSelected = hasSingleSelection && selectedNode is Tree and not BisectTree;
         TreeNode? treeNode = (selectedNode as Tree)?.TreeViewNode;
         mnubtnMoveUp.Visible = mnubtnMoveDown.Visible = isSingleTreeSelected;
-        mnubtnMoveUp.Enabled = isSingleTreeSelected && treeNode?.PrevNode is not null;
+        mnubtnMoveUp.Enabled = isSingleTreeSelected && treeNode?.PrevNode is { Tag: not BisectTree };
         mnubtnMoveDown.Enabled = isSingleTreeSelected && treeNode?.NextNode is not null;
     }
 
@@ -94,6 +97,24 @@ partial class RepoObjectsTree : IMenuItemFactory
         _sortOrderContextMenuItem.Enable(isSingleRefSelected && showSortOrder);
     }
 
+    private void EnableWorktreeContextMenu(bool hasSingleSelection, NodeBase? selectedNode)
+    {
+        bool isSingleWorktreeSelected = hasSingleSelection && selectedNode is WorktreeNode;
+        WorktreeNode? worktreeNode = selectedNode as WorktreeNode;
+        bool canActOnWorktree = isSingleWorktreeSelected && worktreeNode is { IsCurrent: false, Worktree.IsDeleted: false };
+        bool worktreePathExists = isSingleWorktreeSelected && worktreeNode is not null && Directory.Exists(worktreeNode.Worktree.Path);
+
+        // Always show menu items for any worktree node, but disable for current/deleted
+        mnubtnOpenWorktree.Enable(isSingleWorktreeSelected);
+        mnubtnOpenWorktree.Enabled = canActOnWorktree;
+        mnubtnDeleteWorktree.Enable(isSingleWorktreeSelected);
+        mnubtnDeleteWorktree.Enabled = canActOnWorktree && worktreeNode is { Worktree.IsMain: false };
+        mnubtnCopyWorktreePath.Enable(isSingleWorktreeSelected);
+        mnubtnShowWorktreeInFolder.Enable(isSingleWorktreeSelected);
+        mnubtnShowWorktreeInFolder.Enabled = worktreePathExists;
+        mnubtnShowWorktreeBranch.Enable(isSingleWorktreeSelected && worktreeNode is not null && FindBranch(worktreeNode) is not null);
+    }
+
     private void EnableStashContextMenu(bool hasSingleSelection, NodeBase? selectedNode)
     {
         bool isSingleStashSelected = hasSingleSelection && selectedNode is StashNode;
@@ -122,6 +143,7 @@ partial class RepoObjectsTree : IMenuItemFactory
         item.Click += (o, e) => Node.OnNode(treeMain.SelectedNode, onClick);
     }
 
+    [MemberNotNull(nameof(_sortByContextMenuItem), nameof(_sortOrderContextMenuItem), nameof(_localBranchMenuItems), nameof(_remoteBranchMenuItems), nameof(_tagNodeMenuItems))]
     private void RegisterContextActions()
     {
         copyContextMenuItem.SetRevisionFunc(() => _revisionGridInfo.GetSelectedRevisions());
@@ -192,13 +214,24 @@ partial class RepoObjectsTree : IMenuItemFactory
         RegisterClick<StashNode>(mnubtnPopStash, node => node.PopStash(this));
         RegisterClick<StashNode>(mnubtnDropStash, node => node.DropStash(this));
 
+        // Worktree
+        RegisterClick(mnubtnCreateWorktreeFromRootNode, () => _worktreeTree.CreateWorktree(this));
+        RegisterClick(mnubtnPruneWorktreesFromRootNode, () => _worktreeTree.PruneWorktrees(this));
+        RegisterClick(mnubtnManageWorktreesFromRootNode, () => _worktreeTree.ManageWorktrees(this));
+        RegisterClick<WorktreeNode>(mnubtnOpenWorktree, node => node.OpenWorktree());
+        RegisterClick<WorktreeNode>(mnubtnDeleteWorktree, node => node.DeleteWorktree());
+        RegisterClick<WorktreeNode>(mnubtnCopyWorktreePath, node => ClipboardUtil.TrySetText(node.Worktree.Path));
+        RegisterClick<WorktreeNode>(mnubtnShowWorktreeInFolder, node => OsShellUtil.OpenWithFileExplorer(node.Worktree.Path));
+        RegisterClick<WorktreeNode>(mnubtnShowWorktreeBranch, ShowBranch);
+        RegisterClick<LocalBranchNode>(mnubtnShowBranchWorktree, ShowWorktree);
+
         // Expand / Collapse
         RegisterClick(mnubtnCollapse, () => GetSelectedNodes().HavingChildren().Collapsible().ForEach(node => node.TreeViewNode.Collapse()));
         RegisterClick(mnubtnExpand, () => GetSelectedNodes().HavingChildren().Expandable().ForEach(node => node.TreeViewNode.ExpandAll()));
 
         // Move up / down (for top level Trees)
-        RegisterClick(mnubtnMoveUp, () => ReorderTreeNode(treeMain.SelectedNode, up: true));
-        RegisterClick(mnubtnMoveDown, () => ReorderTreeNode(treeMain.SelectedNode, up: false));
+        RegisterClick(mnubtnMoveUp, () => ReorderTreeNode(treeMain.SelectedNode!, up: true));
+        RegisterClick(mnubtnMoveDown, () => ReorderTreeNode(treeMain.SelectedNode!, up: false));
 
         // Sort by / order
         _sortByContextMenuItem = new GitRefsSortByContextMenuItem(() => ResortRefs(new FilteredGitRefsProvider(UICommands.Module).GetRefs));
@@ -220,7 +253,7 @@ partial class RepoObjectsTree : IMenuItemFactory
         copyContextMenuItem.Enable(hasSingleSelection && (selectedNode is BaseBranchLeafNode or StashNode) && selectedNode.Visible);
         filterForSelectedRefsMenuItem.Enable(selectedNodes.OfType<IGitRefActions>().Any()); // enable if selection contains refs
 
-        LocalBranchNode selectedLocalBranch = selectedNode as LocalBranchNode;
+        LocalBranchNode? selectedLocalBranch = selectedNode as LocalBranchNode;
 
         foreach (ToolStripItemWithKey item in _localBranchMenuItems)
         {
@@ -236,6 +269,7 @@ partial class RepoObjectsTree : IMenuItemFactory
                 && (selectedLocalBranch?.IsCurrent == false || LocalBranchMenuItems<LocalBranchNode>.CurrentBranchItemKeys.Contains(item.Key));
         }
 
+        mnubtnShowBranchWorktree.Enable(hasSingleSelection && selectedLocalBranch?.Worktree is not null);
         EnableRemoteBranchContextMenu(hasSingleSelection, selectedNode);
         EnableMenuItems(_tagNodeMenuItems, _ => hasSingleSelection && selectedNode is TagNode);
         EnableMenuItems(hasSingleSelection && selectedNode is RemoteBranchTree, mnuBtnManageRemotesFromRootNode, mnuBtnFetchAllRemotes, mnuBtnPruneAllRemotes);
@@ -243,6 +277,8 @@ partial class RepoObjectsTree : IMenuItemFactory
         EnableMenuItems(hasSingleSelection && selectedNode is StashTree, mnubtnStashAllFromRootNode, mnubtnStashStagedFromRootNode, mnubtnManageStashFromRootNode);
         EnableStashContextMenu(hasSingleSelection, selectedNode);
         EnableSubmoduleContextMenu(hasSingleSelection, selectedNode);
+        EnableWorktreeContextMenu(hasSingleSelection, selectedNode);
+        EnableMenuItems(hasSingleSelection && selectedNode is WorktreeTree, mnubtnCreateWorktreeFromRootNode, mnubtnPruneWorktreesFromRootNode, mnubtnManageWorktreesFromRootNode);
         EnableMenuItems(hasSingleSelection && selectedNode is BranchPathNode, mnubtnCreateBranch, mnubtnDeleteAllBranches);
         EnableExpandCollapseContextMenu(selectedNodes);
         EnableMoveTreeUpDownContexMenu(hasSingleSelection, selectedNode);

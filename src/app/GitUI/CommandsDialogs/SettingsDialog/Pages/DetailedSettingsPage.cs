@@ -1,16 +1,24 @@
 ﻿using GitCommands;
 using GitCommands.Settings;
 using GitExtensions.Extensibility.Settings;
+using GitUI.SettingControlBindings;
 
 namespace GitUI.CommandsDialogs.SettingsDialog.Pages;
 
 public partial class DetailedSettingsPage : DistributedSettingsPage
 {
+    private readonly List<ISettingControlBinding> _controlBindings;
     public DetailedSettingsPage(IServiceProvider serviceProvider)
        : base(serviceProvider)
     {
         InitializeComponent();
         InitializeComplete();
+
+        _controlBindings = [SettingControlBindingsProvider.CreateControlBinding(DetailedSettings.GetRemoteBranchesDirectlyFromRemote, chkRemotesFromServer),
+                            SettingControlBindingsProvider.CreateControlBinding(DetailedSettings.AddMergeLogMessages, addLogMessages),
+                            SettingControlBindingsProvider.CreateControlBinding(DetailedSettings.MergeLogMessagesCount, nbMessages),
+                            SettingControlBindingsProvider.CreateControlBinding(DetailedSettings.AiDiffPromptPrefix, txtAiDiffPromptPrefix),
+                            SettingControlBindingsProvider.CreateControlBinding(DetailedSettings.AiDiffPromptSuffix, txtAiDiffPromptSuffix)];
     }
 
     public static SettingsPageReference GetPageReference()
@@ -18,18 +26,24 @@ public partial class DetailedSettingsPage : DistributedSettingsPage
         return new SettingsPageReferenceByType(typeof(DetailedSettingsPage));
     }
 
+    private void btnAiDiffPromptDefault_Click(object sender, EventArgs e)
+    {
+        txtAiDiffPromptPrefix.Text = DetailedSettings.AiDiffPromptPrefix.DefaultValue;
+        txtAiDiffPromptSuffix.Text = DetailedSettings.AiDiffPromptSuffix.DefaultValue;
+    }
+
     protected override void SettingsToPage()
     {
-        chkMergeGraphLanesHavingCommonParent.Checked = AppSettings.MergeGraphLanesHavingCommonParent.Value;
-        chkRenderGraphWithDiagonals.Checked = AppSettings.RenderGraphWithDiagonals.Value;
-        chkStraightenGraphDiagonals.Checked = AppSettings.StraightenGraphDiagonals.Value;
+        gbRevisionGraph.Enabled = GetCurrentSettings().SettingLevel == SettingLevel.Global;
 
-        IDetailedSettings detailedSettings = GetCurrentSettings()
-            .Detailed();
+        chkMergeGraphLanesHavingCommonParent.Checked = AppSettings.MergeGraphLanesHavingCommonParent;
+        chkRenderGraphWithDiagonals.Checked = AppSettings.RenderGraphWithDiagonals;
+        chkStraightenGraphDiagonals.Checked = AppSettings.StraightenGraphDiagonals;
 
-        chkRemotesFromServer.Checked = detailedSettings.GetRemoteBranchesDirectlyFromRemote;
-        addLogMessages.Checked = detailedSettings.AddMergeLogMessages;
-        nbMessages.Text = detailedSettings.MergeLogMessagesCount.ToString();
+        foreach (ISettingControlBinding controlBinding in _controlBindings)
+        {
+            controlBinding.LoadSetting(GetCurrentSettings());
+        }
 
         base.SettingsToPage();
     }
@@ -40,15 +54,9 @@ public partial class DetailedSettingsPage : DistributedSettingsPage
         AppSettings.RenderGraphWithDiagonals.Value = chkRenderGraphWithDiagonals.Checked;
         AppSettings.StraightenGraphDiagonals.Value = chkStraightenGraphDiagonals.Checked;
 
-        IDetailedSettings detailedSettings = GetCurrentSettings()
-            .Detailed();
-
-        detailedSettings.GetRemoteBranchesDirectlyFromRemote = chkRemotesFromServer.Checked;
-        detailedSettings.AddMergeLogMessages = addLogMessages.Checked;
-
-        if (int.TryParse(nbMessages.Text, out int messagesCount))
+        foreach (ISettingControlBinding controlBinding in _controlBindings)
         {
-            detailedSettings.MergeLogMessagesCount = messagesCount;
+            controlBinding.SaveSetting(GetCurrentSettings());
         }
 
         base.PageToSettings();

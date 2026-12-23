@@ -40,7 +40,7 @@ public interface IHotkeySettingsManager : IHotkeySettingsLoader
     void SaveSettings(IEnumerable<HotkeySettings> settings);
 }
 
-internal class HotkeySettingsManager : IHotkeySettingsManager
+internal sealed class HotkeySettingsManager : IHotkeySettingsManager
 {
     private static readonly XmlSerializer? _serializer = new(typeof(HotkeySettings[]), [typeof(HotkeyCommand)]);
     private readonly HashSet<Keys> _usedKeys = [];
@@ -57,7 +57,7 @@ internal class HotkeySettingsManager : IHotkeySettingsManager
     {
         // Get the default settings
         IReadOnlyList<HotkeySettings> defaultSettings = CreateDefaultSettings();
-        HotkeySettings[] loadedSettings = LoadSerializedSettings();
+        HotkeySettings[]? loadedSettings = LoadSerializedSettings();
 
         MergeIntoDefaultSettings(defaultSettings, loadedSettings);
 
@@ -94,8 +94,8 @@ internal class HotkeySettingsManager : IHotkeySettingsManager
             using StringWriter sw = new();
             using XmlWriter xmlWriter = XmlWriter.Create(sw, xmlWriterSettings);
 
-            _serializer.Serialize(xmlWriter, settings.ToArray());
-            AppSettings.SerializedHotkeys = sw.ToString();
+            _serializer!.Serialize(xmlWriter, settings.ToArray());
+            AppSettings.SerializedHotkeys.Value = sw.ToString();
         }
         catch
         {
@@ -124,7 +124,7 @@ internal class HotkeySettingsManager : IHotkeySettingsManager
                     foreach (HotkeyCommand command in setting.Commands)
                     {
                         string dictKey = CalcDictionaryKey(setting.Name, command.CommandCode);
-                        if (defaultCommands.TryGetValue(dictKey, out HotkeyCommand defaultCommand))
+                        if (defaultCommands.TryGetValue(dictKey, out HotkeyCommand? defaultCommand))
                         {
                             defaultCommand.KeyData = command.KeyData;
                         }
@@ -153,9 +153,10 @@ internal class HotkeySettingsManager : IHotkeySettingsManager
 
     private static HotkeySettings[]? LoadSerializedSettings()
     {
-        if (!string.IsNullOrWhiteSpace(AppSettings.SerializedHotkeys))
+        string? serializedHotkeys = AppSettings.SerializedHotkeys;
+        if (!string.IsNullOrWhiteSpace(serializedHotkeys))
         {
-            return LoadSerializedSettings(AppSettings.SerializedHotkeys);
+            return LoadSerializedSettings(serializedHotkeys);
         }
 
         return null;
@@ -166,7 +167,7 @@ internal class HotkeySettingsManager : IHotkeySettingsManager
         try
         {
             using StringReader reader = new(serializedHotkeys);
-            return (HotkeySettings[])_serializer.Deserialize(reader);
+            return (HotkeySettings[]?)_serializer!.Deserialize(reader);
         }
         catch
         {
@@ -176,7 +177,7 @@ internal class HotkeySettingsManager : IHotkeySettingsManager
 
     public IReadOnlyList<HotkeySettings> CreateDefaultSettings()
     {
-        HotkeyCommand Hk(object en, Keys k) => new((int)en, en.ToString()) { KeyData = k };
+        HotkeyCommand Hk(object en, Keys k) => new((int)en, en.ToString()!) { KeyData = k };
 
         const Keys OpenWithDifftoolHotkey = Keys.F3;
         const Keys OpenWithDifftoolFirstToLocalHotkey = Keys.Alt | Keys.F3;
@@ -338,6 +339,9 @@ internal class HotkeySettingsManager : IHotkeySettingsManager
                 Hk(FileViewer.Command.StageLines, Keys.S),
                 Hk(FileViewer.Command.UnstageLines, Keys.U),
                 Hk(FileViewer.Command.ResetLines, Keys.R),
+                Hk(FileViewer.Command.StageHunk, Keys.Shift | Keys.S),
+                Hk(FileViewer.Command.UnstageHunk, Keys.Shift | Keys.U),
+                Hk(FileViewer.Command.ResetHunk, Keys.Shift | Keys.R),
                 Hk(FileViewer.Command.IgnoreAllWhitespace, Keys.Control | Keys.Shift | Keys.W)),
             new HotkeySettings(
                 FormResolveConflicts.HotkeySettingsName,

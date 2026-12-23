@@ -1,5 +1,4 @@
 ﻿using System.Text.RegularExpressions;
-using FluentAssertions;
 using GitCommands;
 using GitExtensions.Extensibility.Git;
 using GitUI;
@@ -9,19 +8,18 @@ namespace GitUITests.UserControls;
 
 [SetCulture("en-US")]
 [SetUICulture("en-US")]
-[TestFixture]
 [NonParallelizable]
 public class FilterInfoTests
 {
     [SetUp]
     public void SetUp()
     {
-        AppSettings.ShowGitNotes = false;
-        AppSettings.HideMergeCommits = false;
-        AppSettings.ShowOnlyFirstParent = false;
-        AppSettings.ShowSimplifyByDecoration = false;
-        AppSettings.SimplifyMergesInFileHistory = false;
-        AppSettings.MaxRevisionGraphCommits = 0;
+        AppSettings.ShowGitNotes.Value = false;
+        AppSettings.HideMergeCommits.Value = false;
+        AppSettings.ShowOnlyFirstParent.Value = false;
+        AppSettings.ShowSimplifyByDecoration.Value = false;
+        AppSettings.SimplifyMergesInFileHistory.Value = false;
+        AppSettings.MaxRevisionGraphCommits.Value = 0;
     }
 
     [Test]
@@ -33,7 +31,7 @@ public class FilterInfoTests
         AppSettings.ShowReflogReferences.Value = false;
         AppSettings.ShowCurrentBranchOnly.Value = false;
         AppSettings.BranchFilterEnabled.Value = false;
-        AppSettings.MaxRevisionGraphCommits = 1;
+        AppSettings.MaxRevisionGraphCommits.Value = 1;
 
         try
         {
@@ -57,7 +55,7 @@ public class FilterInfoTests
         AppSettings.ShowReflogReferences.Value = false;
         AppSettings.ShowCurrentBranchOnly.Value = false;
         AppSettings.BranchFilterEnabled.Value = false;
-        AppSettings.MaxRevisionGraphCommits = 1;
+        AppSettings.MaxRevisionGraphCommits.Value = 1;
 
         try
         {
@@ -333,12 +331,12 @@ public class FilterInfoTests
     [Test]
     public void FilterInfo_HasCommitsLimit_expected()
     {
-        AppSettings.MaxRevisionGraphCommits = 1;
+        AppSettings.MaxRevisionGraphCommits.Value = 1;
         FilterInfo filterInfo = new() { IsRaw = true };
         filterInfo.HasCommitsLimit.Should().BeTrue();
         filterInfo.HasFilter.Should().BeFalse();
 
-        AppSettings.MaxRevisionGraphCommits = 0;
+        AppSettings.MaxRevisionGraphCommits.Value = 0;
         filterInfo.ByCommitsLimit = true;
         filterInfo.CommitsLimit = 0;
         filterInfo.HasCommitsLimit.Should().BeFalse();
@@ -650,32 +648,31 @@ public class FilterInfoTests
     public void FilterInfo_ShowOnlyFirstParent_expected()
     {
         bool originalShowOnlyFirstParent = AppSettings.ShowOnlyFirstParent;
-        AppSettings.ShowOnlyFirstParent = false;
-
+        AppSettings.ShowOnlyFirstParent.Value = false;
         try
         {
             FilterInfo filterInfo = new();
             filterInfo.ShowOnlyFirstParent.Should().BeFalse();
-            AppSettings.ShowOnlyFirstParent.Should().BeFalse();
+            AppSettings.ShowOnlyFirstParent.Value.Should().BeFalse();
             filterInfo.HasFilter.Should().BeFalse();
 
             filterInfo.ShowOnlyFirstParent = true;
             filterInfo.ShowOnlyFirstParent.Should().BeTrue();
-            AppSettings.ShowOnlyFirstParent.Should().BeTrue();
+            AppSettings.ShowOnlyFirstParent.Value.Should().BeTrue();
             filterInfo.HasFilter.Should().BeTrue();
 
             filterInfo.ShowOnlyFirstParent = false;
             filterInfo.ShowOnlyFirstParent.Should().BeFalse();
-            AppSettings.ShowOnlyFirstParent.Should().BeFalse();
+            AppSettings.ShowOnlyFirstParent.Value.Should().BeFalse();
             filterInfo.HasFilter.Should().BeFalse();
 
-            AppSettings.ShowOnlyFirstParent = true;
+            AppSettings.ShowOnlyFirstParent.Value = true;
             filterInfo.ShowOnlyFirstParent.Should().BeTrue();
             filterInfo.HasFilter.Should().BeTrue();
         }
         finally
         {
-            AppSettings.ShowOnlyFirstParent = originalShowOnlyFirstParent;
+            AppSettings.ShowOnlyFirstParent.Value = originalShowOnlyFirstParent;
         }
     }
 
@@ -772,32 +769,32 @@ public class FilterInfoTests
     public void FilterInfo_ShowSimplifyByDecoration_expected()
     {
         bool originalShowSimplifyByDecoration = AppSettings.ShowSimplifyByDecoration;
-        AppSettings.ShowSimplifyByDecoration = false;
+        AppSettings.ShowSimplifyByDecoration.Value = false;
 
         try
         {
             FilterInfo filterInfo = new();
             filterInfo.ShowSimplifyByDecoration.Should().BeFalse();
-            AppSettings.ShowSimplifyByDecoration.Should().BeFalse();
+            AppSettings.ShowSimplifyByDecoration.Value.Should().BeFalse();
             filterInfo.HasFilter.Should().BeFalse();
 
             filterInfo.ShowSimplifyByDecoration = true;
             filterInfo.ShowSimplifyByDecoration.Should().BeTrue();
-            AppSettings.ShowSimplifyByDecoration.Should().BeTrue();
+            AppSettings.ShowSimplifyByDecoration.Value.Should().BeTrue();
             filterInfo.HasFilter.Should().BeTrue();
 
             filterInfo.ShowSimplifyByDecoration = false;
             filterInfo.ShowSimplifyByDecoration.Should().BeFalse();
-            AppSettings.ShowSimplifyByDecoration.Should().BeFalse();
+            AppSettings.ShowSimplifyByDecoration.Value.Should().BeFalse();
             filterInfo.HasFilter.Should().BeFalse();
 
-            AppSettings.ShowSimplifyByDecoration = true;
+            AppSettings.ShowSimplifyByDecoration.Value = true;
             filterInfo.ShowSimplifyByDecoration.Should().BeTrue();
             filterInfo.HasFilter.Should().BeTrue();
         }
         finally
         {
-            AppSettings.ShowSimplifyByDecoration = originalShowSimplifyByDecoration;
+            AppSettings.ShowSimplifyByDecoration.Value = originalShowSimplifyByDecoration;
         }
     }
 
@@ -821,13 +818,13 @@ public class FilterInfoTests
                                     {
                                         foreach (bool hideMergeCommits in new[] { false, true })
                                         {
-                                            foreach (string pathFilter in new[] { "file1", "", null })
+                                            foreach (string? pathFilter in new[] { "file1", "", null })
                                             {
                                                 foreach (bool showCurrentBranchOnly in new[] { false, true })
                                                 {
                                                     foreach (bool showReflogReferences in new[] { false, true })
                                                     {
-                                                        foreach (string branchFilter in new[] { "branch1", "", null })
+                                                        foreach (string? branchFilter in new[] { "branch1", "", null })
                                                         {
                                                             yield return new TestCaseData(byDateFrom, byDateTo, byAuthor, byCommitter, byMessage, byDiffContent, showSimplifyByDecoration, hideMergeCommits, pathFilter, showCurrentBranchOnly, showReflogReferences, branchFilter);
                                                         }
@@ -912,7 +909,7 @@ public class FilterInfoTests
         @"--max-count=100000 --since=""2021-10-01 01:30:34"" --until=""2021-11-01 01:30:34"" --no-merges --simplify-by-decoration --author=""author1"" --committer=""committer2"" --regexp-ignore-case -G""diffContent4"" --grep=""message3"" --parents --glob=refs/stas[h] branchFilter8")]
     public void FilterInfo_GetRevisionFilter(string author, string committer, string message, string diffContent, bool showSimplifyByDecoration, bool hideMergeCommits, string pathFilter, bool showReflog, bool showCurrentBranchOnly, string branchFilter, string expectedSummary, string expectedArgs)
     {
-        AppSettings.MaxRevisionGraphCommits = 100000;
+        AppSettings.MaxRevisionGraphCommits.Value = 100000;
         DateTime dateFrom = new(2021, 10, 1, 1, 30, 34, DateTimeKind.Local);
         DateTime dateTo = new(2021, 11, 1, 1, 30, 34, DateTimeKind.Local);
         FilterInfo filterInfo = new()
@@ -940,7 +937,7 @@ public class FilterInfoTests
         };
 
         filterInfo.GetSummary().Should().Be(expectedSummary);
-        filterInfo.GetRevisionFilter(new Lazy<ObjectId?>(() => ObjectId.Random())).ToString().Should().Be(expectedArgs);
+        filterInfo.GetRevisionFilter(new Lazy<ObjectId>(() => ObjectId.Random())).ToString().Should().Be(expectedArgs);
     }
 
     [TestCase(false, false, "branchFilter")]
@@ -961,7 +958,7 @@ public class FilterInfoTests
             BranchFilter = branchFilter
         };
 
-        string args = filterInfo.GetRevisionFilter(new Lazy<ObjectId?>(() => ObjectId.Random()));
+        string args = filterInfo.GetRevisionFilter(new Lazy<ObjectId>(() => ObjectId.Random()));
 
         if (showRefLog)
         {
@@ -998,7 +995,7 @@ public class FilterInfoTests
             BranchFilter = branchFilter
         };
 
-        string args = filterInfo.GetRevisionFilter(new Lazy<ObjectId?>(() => ObjectId.Random()));
+        string args = filterInfo.GetRevisionFilter(new Lazy<ObjectId>(() => ObjectId.Random()));
 
         if (expectBranches)
         {
@@ -1020,7 +1017,7 @@ public class FilterInfoTests
             CommitsLimit = maxCount,
             ByCommitsLimit = true
         };
-        string args = filterInfo.GetRevisionFilter(new Lazy<ObjectId?>(() => ObjectId.Random()));
+        string args = filterInfo.GetRevisionFilter(new Lazy<ObjectId>(() => ObjectId.Random()));
 
         if (expected)
         {
@@ -1041,7 +1038,7 @@ public class FilterInfoTests
             ShowOnlyFirstParent = expected
         };
 
-        string args = filterInfo.GetRevisionFilter(new Lazy<ObjectId?>(() => ObjectId.Random()));
+        string args = filterInfo.GetRevisionFilter(new Lazy<ObjectId>(() => ObjectId.Random()));
 
         if (expected)
         {
@@ -1062,7 +1059,7 @@ public class FilterInfoTests
             HideMergeCommits = expected
         };
 
-        string args = filterInfo.GetRevisionFilter(new Lazy<ObjectId?>(() => ObjectId.Random()));
+        string args = filterInfo.GetRevisionFilter(new Lazy<ObjectId>(() => ObjectId.Random()));
 
         if (expected)
         {
@@ -1074,53 +1071,37 @@ public class FilterInfoTests
         }
     }
 
-    public static IEnumerable<TestCaseData> FilterInfo_NotesStash
-    {
-        get
-        {
-            foreach (bool showNotes in new[] { false, true })
-            {
-                foreach (bool showStash in new[] { false, true })
-                {
-                    foreach (bool showReflog in new[] { false, true })
-                    {
-                        foreach (bool showCurrentBranchOnly in new[] { false, true })
-                        {
-                            foreach (bool isValidCheckout in new[] { false, true })
-                            {
-                                foreach (bool showFilteredBranches in new[] { false, true })
-                                {
-                                    foreach (string branchFilter in new[] { "branch1", "", null })
-                                    {
-                                        yield return new TestCaseData(showNotes, showStash, showReflog, showCurrentBranchOnly, isValidCheckout, showFilteredBranches, branchFilter);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    [TestCaseSource(nameof(FilterInfo_NotesStash))]
-    public void FilterInfo_GitNotes_Stashes(bool showGitNotes, bool showStash, bool showReflog, bool showCurrentBranchOnly, bool isValidCheckout, bool showFilteredBranches, string branchFilter)
+    [Test]
+    public void FilterInfo_GitNotes_Stashes(
+        [Values] bool showGitNotes,
+        [Values] bool showStashes,
+        [Values] bool showSessionRefs,
+        [Values] bool showReflogReferences,
+        [Values] bool showCurrentBranchOnly,
+        [Values] bool isValidCheckout,
+        [Values] bool branchFilterEnabled,
+        [Values("branch1", "", null)] string? branchFilter)
     {
         bool originalShowGitNotes = AppSettings.ShowGitNotes;
-        AppSettings.ShowGitNotes = showGitNotes;
-        bool originalShowStash = AppSettings.ShowStashes;
-        AppSettings.ShowStashes = showStash;
+        AppSettings.ShowGitNotes.Value = showGitNotes;
+        bool originalShowStashes = AppSettings.ShowStashes;
+        AppSettings.ShowStashes.Value = showStashes;
+        bool originalShowSessionRefs = AppSettings.ShowSessionRefs;
+        AppSettings.ShowSessionRefs.Value = showSessionRefs;
+        bool originalShowReflogReferences = AppSettings.ShowReflogReferences;
+        AppSettings.ShowReflogReferences.Value = showReflogReferences;
+        bool originalShowCurrentBranchOnly = AppSettings.ShowCurrentBranchOnly;
+        AppSettings.ShowCurrentBranchOnly.Value = showCurrentBranchOnly;
+        bool originalBranchFilterEnabled = AppSettings.BranchFilterEnabled;
+        AppSettings.BranchFilterEnabled.Value = branchFilterEnabled;
         FilterInfo filterInfo = new()
         {
-            ShowReflogReferences = showReflog,
-            ShowCurrentBranchOnly = showCurrentBranchOnly,
-            ByBranchFilter = showFilteredBranches,
-            BranchFilter = branchFilter
+            BranchFilter = branchFilter!
         };
-        ObjectId? objectId = isValidCheckout ? ObjectId.Random() : null;
-        string args = filterInfo.GetRevisionFilter(new Lazy<ObjectId?>(() => objectId));
-        bool showAll = !(showCurrentBranchOnly && objectId is not null)
-            && !(!showCurrentBranchOnly && showFilteredBranches && !string.IsNullOrWhiteSpace(branchFilter));
+        ObjectId objectId = isValidCheckout ? ObjectId.Random() : default;
+        string args = filterInfo.GetRevisionFilter(new Lazy<ObjectId>(() => objectId));
+        bool showAll = !(showCurrentBranchOnly && !objectId.IsZero)
+            && !(!showCurrentBranchOnly && branchFilterEnabled && !string.IsNullOrWhiteSpace(branchFilter));
 
         try
         {
@@ -1133,7 +1114,7 @@ public class FilterInfoTests
                 args.ToString().Should().NotMatchRegex(@"(^|\s)--exclude=refs/notes/commits($|\s)");
             }
 
-            if (showAll && !showStash)
+            if (showAll && !showStashes)
             {
                 args.ToString().Should().MatchRegex(@"(^|\s)--exclude=refs/stash($|\s)");
             }
@@ -1142,15 +1123,36 @@ public class FilterInfoTests
                 args.ToString().Should().NotMatchRegex(@"(^|\s)--exclude=refs/stash($|\s)");
             }
 
-            if (showCurrentBranchOnly && objectId is not null)
+            string[] sessionRefExclusions =
             {
-                string head = Regex.Escape(objectId?.ToString());
+                @"(^|\s)--exclude=refs/agents/\*\*($|\s)",
+                @"(^|\s)--exclude=refs/sessions/\*\*($|\s)",
+                @"(^|\s)--exclude=refs/\*/checkpoints/\*\*($|\s)",
+                @"(^|\s)--exclude=refs/copilot/\*\*($|\s)",
+                @"(^|\s)--exclude=refs/jj/keep/\*\*($|\s)"
+            };
+
+            foreach (string sessionRefExclusion in sessionRefExclusions)
+            {
+                if (showAll && !showSessionRefs)
+                {
+                    args.ToString().Should().MatchRegex(sessionRefExclusion);
+                }
+                else
+                {
+                    args.ToString().Should().NotMatchRegex(sessionRefExclusion);
+                }
+            }
+
+            if (showCurrentBranchOnly && !objectId.IsZero)
+            {
+                string head = Regex.Escape(objectId.ToString());
                 args.ToString().Should().MatchRegex(@$"(^|\s){head}($|\s)");
             }
 
             string stash = Regex.Escape($"--glob={"refs/stas[h]"}");
-            if (showStash && ((showCurrentBranchOnly && objectId is not null)
-                || (!showCurrentBranchOnly && showFilteredBranches && !string.IsNullOrWhiteSpace(branchFilter))))
+            if (showStashes && ((showCurrentBranchOnly && !objectId.IsZero)
+                || (!showCurrentBranchOnly && branchFilterEnabled && !string.IsNullOrWhiteSpace(branchFilter))))
             {
                 args.ToString().Should().MatchRegex(@$"(^|\s){stash}($|\s)");
             }
@@ -1161,8 +1163,12 @@ public class FilterInfoTests
         }
         finally
         {
-            AppSettings.ShowGitNotes = originalShowGitNotes;
-            AppSettings.ShowStashes = originalShowStash;
+            AppSettings.ShowGitNotes.Value = originalShowGitNotes;
+            AppSettings.ShowStashes.Value = originalShowStashes;
+            AppSettings.ShowSessionRefs.Value = originalShowSessionRefs;
+            AppSettings.ShowReflogReferences.Value = originalShowReflogReferences;
+            AppSettings.ShowCurrentBranchOnly.Value = originalShowCurrentBranchOnly;
+            AppSettings.BranchFilterEnabled.Value = originalBranchFilterEnabled;
         }
 
         return;
@@ -1184,7 +1190,7 @@ public class FilterInfoTests
             Message = message,
             ByMessage = true
         };
-        string args = filterInfo.GetRevisionFilter(new Lazy<ObjectId?>(() => ObjectId.Random()));
+        string args = filterInfo.GetRevisionFilter(new Lazy<ObjectId>(() => ObjectId.Random()));
         string summary = filterInfo.GetSummary();
 
         if (expectGrep)

@@ -21,7 +21,7 @@ public abstract class DiffHighlightService : TextHighlightService
 
     protected readonly bool _useGitColoring;
     protected readonly List<TextMarker> _textMarkers = [];
-    protected DiffLinesInfo _diffLinesInfo;
+    protected DiffLinesInfo _diffLinesInfo = null!;
 
     public DiffHighlightService(ref string text, bool useGitColoring)
     {
@@ -34,7 +34,7 @@ public abstract class DiffHighlightService : TextHighlightService
         if (!useGitColoring)
         {
             // Use default
-            return null;
+            return null!;
         }
 
         GitCommandConfiguration commandConfiguration = new();
@@ -56,12 +56,12 @@ public abstract class DiffHighlightService : TextHighlightService
         SetIfUnsetInGit(key: "diff.colormoved", value: "dimmed-zebra");
 
         // Use reverse color to follow GE theme
-        string reverse = AppSettings.ReverseGitColoring.Value ? "reverse" : "";
+        string reverse = AppSettings.ReverseGitColoring ? "reverse" : "";
 
         SetIfUnsetInGit(key: "color.diff.old", value: $"red {reverse}");
         SetIfUnsetInGit(key: "color.diff.new", value: $"green {reverse}");
 
-        if (AppSettings.ReverseGitColoring.Value)
+        if (AppSettings.ReverseGitColoring)
         {
             // Fix: Force black foreground to avoid that foreground is calculated to white
             GitVersion supportsBrightColors = new("2.26.0.0");
@@ -140,7 +140,7 @@ public abstract class DiffHighlightService : TextHighlightService
     internal void SetHighlighting(string text)
     {
         // Apply GE word highlighting for Patch display (may apply to Difftastic setting, if not available for a repo)
-        if (!_useGitColoring || AppSettings.DiffDisplayAppearance.Value != GitCommands.Settings.DiffDisplayAppearance.GitWordDiff)
+        if (!_useGitColoring || AppSettings.DiffDisplayAppearance != GitCommands.Settings.DiffDisplayAppearance.GitWordDiff)
         {
             List<TextMarker> markers = _useGitColoring ? [] : _textMarkers;
             AddInlineDifferenceMarkers(markers, text);
@@ -188,7 +188,7 @@ public abstract class DiffHighlightService : TextHighlightService
         int index = 0;
         DiffLineInfo[] diffLines = [.. _diffLinesInfo.DiffLines.Values.OrderBy(l => l.LineNumInDiff)];
         const int diffContentOffset = 1; // in order to skip the prefixes '-' / '+' (this is only for normal patch format)
-        bool dimBackground = !_useGitColoring || AppSettings.ReverseGitColoring.Value;
+        bool dimBackground = !_useGitColoring || AppSettings.ReverseGitColoring;
 
         // Process the next blocks of removed / added diffLines and mark in-line differences
         while (index < diffLines.Length)
@@ -220,7 +220,7 @@ public abstract class DiffHighlightService : TextHighlightService
 
     private IEnumerable<ISegment> GetAllLines(DiffLineType diffLineType)
         => _diffLinesInfo?.DiffLines.Where(i => i.Value.LineType == diffLineType && i.Value.LineSegment is not null)
-            .Select(l => l.Value.LineSegment)
+            .Select(l => l.Value.LineSegment!)
             ?? [];
 
     /// <summary>
@@ -409,13 +409,13 @@ public abstract class DiffHighlightService : TextHighlightService
 
     private static TextMarker CreateDimmedMarker(int offset, int length, bool isRemoved, bool dimBackground)
         => dimBackground
-            ? CreateTextMarker(offset, length, ColorHelper.DimColor(ColorHelper.DimColor(isRemoved ? _removedBackColor : _addedBackColor)))
-            : new(offset, length, TextMarkerType.SolidBlock, AppColor.EditorBackground.GetThemeColor(), ColorHelper.DimColor(isRemoved ? _removedForeColor : _addedForeColor));
+            ? CreateTextMarker(offset, length, (isRemoved ? _removedBackColor : _addedBackColor).DimColor().DimColor())
+            : new(offset, length, TextMarkerType.SolidBlock, AppColor.EditorBackground.GetThemeColor(), (isRemoved ? _removedForeColor : _addedForeColor).DimColor());
 
-    private static TextMarker CreateTextMarker(int offset, int length, Color color)
-        => new(offset, length, TextMarkerType.SolidBlock, color, ColorHelper.GetForeColorForBackColor(color));
+    private static TextMarker CreateTextMarker(int offset, int length, Color backColor)
+        => new(offset, length, TextMarkerType.SolidBlock, backColor, backColor.GetTextColor());
 
-    internal class TestAccessor
+    internal static class TestAccessor
     {
         internal static List<ISegment> GetBlockOfLines(DiffLineInfo[] diffLines, DiffLineType diffLineType, ref int index, bool found)
             => DiffHighlightService.GetBlockOfLines(diffLines, diffLineType, ref index, found);

@@ -31,12 +31,15 @@ public sealed partial class AvatarControl : GitExtensionsControl
 
             item.Click += delegate
             {
-                AppSettings.AvatarProvider = avatarProvider;
+                AppSettings.AvatarProvider.Value = avatarProvider;
                 ClearCache();
             };
 
             avatarProviderToolStripMenuItem.DropDownItems.Add(item);
         }
+
+        // The cache may also be cleared by another control, e.g. from the settings dialog
+        _avatarCacheCleaner.CacheCleared += OnCacheCleared;
 
         foreach (AvatarFallbackType defaultImageType in EnumHelper.GetValues<AvatarFallbackType>())
         {
@@ -49,7 +52,7 @@ public sealed partial class AvatarControl : GitExtensionsControl
 
             item.Click += delegate
             {
-                AppSettings.AvatarFallbackType = defaultImageType;
+                AppSettings.AvatarFallbackType.Value = defaultImageType;
                 ClearCache();
             };
 
@@ -75,6 +78,7 @@ public sealed partial class AvatarControl : GitExtensionsControl
     {
         if (disposing)
         {
+            _avatarCacheCleaner.CacheCleared -= OnCacheCleared;
             _cancellationTokenSequence.Dispose();
             components?.Dispose();
         }
@@ -101,6 +105,9 @@ public sealed partial class AvatarControl : GitExtensionsControl
         ThreadHelper.FileAndForget(UpdateAvatarAsync);
     }
 
+    private void OnCacheCleared(object? sender, EventArgs e)
+        => ThreadHelper.FileAndForget(UpdateAvatarAsync);
+
     private void RefreshImage(Image? image)
     {
         _avatarImage.Image = image ?? Images.User80;
@@ -118,7 +125,7 @@ public sealed partial class AvatarControl : GitExtensionsControl
 
         Size = _avatarImage.Size = size;
 
-        string email = Email;
+        string? email = Email;
 
         if (!AppSettings.ShowAuthorAvatarInCommitInfo || string.IsNullOrWhiteSpace(email))
         {
@@ -127,7 +134,7 @@ public sealed partial class AvatarControl : GitExtensionsControl
         }
 
         CancellationToken token = _cancellationTokenSequence.Next();
-        Image image = await _avatarProvider.GetAvatarAsync(email, AuthorName, Math.Max(size.Width, size.Height));
+        Image? image = await _avatarProvider.GetAvatarAsync(email, AuthorName, Math.Max(size.Width, size.Height));
 
         if (!token.IsCancellationRequested)
         {
@@ -161,7 +168,7 @@ public sealed partial class AvatarControl : GitExtensionsControl
     {
         foreach (ToolStripMenuItem item in toolStripItems)
         {
-            item.Checked = Equals((T)item.Tag, currentValue);
+            item.Checked = Equals((T)item.Tag!, currentValue);
         }
     }
 }

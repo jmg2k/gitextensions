@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using NUnit.Framework;
 
 namespace CommonTestUtils;
 
@@ -28,11 +29,27 @@ public static class WinFormsTestHelper
                 return;
             }
 
+            // The Left Panel is filled on Application.Idle, which Application.DoEvents does not raise.
+            // But let Application.DoEvents() start possible background operations first.
             Application.DoEvents();
-            Thread.Sleep(_processDelayMilliseconds);
+            try
+            {
+                Stopwatch stopwatch = Stopwatch.StartNew();
+                TimeSpan delay = TimeSpan.FromMilliseconds(_processDelayMilliseconds);
+                AsyncTestHelper.JoinPendingOperations(timeout: delay);
+                delay -= stopwatch.Elapsed;
+                if (delay > TimeSpan.Zero)
+                {
+                    Thread.Sleep(delay);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // ignore the timeout and continue
+            }
         }
 
-        ClassicAssert.Fail($"'{processName}' didn't finish in {maxIterations} iterations");
+        Assert.Fail($"'{processName}' didn't finish in {maxIterations} iterations");
     }
 
     /// <summary>

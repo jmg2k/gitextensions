@@ -1,4 +1,4 @@
-namespace GitCommands.Settings;
+﻿namespace GitCommands.Settings;
 
 /// <inheritdoc />
 public sealed class EnumRuntimeSetting<T> : RuntimeSetting<T> where T : struct, Enum
@@ -10,7 +10,7 @@ public sealed class EnumRuntimeSetting<T> : RuntimeSetting<T> where T : struct, 
     /// <param name="name">The setting name.</param>
     /// <param name="defaultValue">The default value.</param>
     public EnumRuntimeSetting(SettingsPath settingsSource, string name, T defaultValue)
-        : base(Setting.Create(settingsSource, name, defaultValue))
+        : base(new EnumSetting<T>(settingsSource, name, defaultValue))
     {
     }
 }

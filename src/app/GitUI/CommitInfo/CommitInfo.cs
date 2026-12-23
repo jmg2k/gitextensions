@@ -1,6 +1,4 @@
-﻿#nullable enable
-
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Net;
 using System.Reactive.Linq;
 using System.Text;
@@ -64,6 +62,7 @@ public partial class CommitInfo : GitModuleControl
     private readonly IConfigFileRemoteSettingsManager _remotesManager;
     private readonly GitDescribeProvider _gitDescribeProvider;
     private readonly CancellationTokenSequence _asyncLoadCancellation = new();
+    private bool _hasSubscribedToUICommandsChanged;
 
     private readonly IDisposable _revisionInfoResizedSubscription;
     private readonly IDisposable _commitMessageResizedSubscription;
@@ -73,9 +72,9 @@ public partial class CommitInfo : GitModuleControl
     private string? _linksInfo;
     private IDictionary<string, string>? _annotatedTagsMessages;
     private string? _annotatedTagsInfo;
-    private List<string>? _tags;
+    private string[]? _tags;
     private string? _tagInfo;
-    private List<string>? _branches;
+    private string[]? _branches;
     private string? _branchInfo;
     private string? _gitDescribeInfo;
     private IDictionary<string, int>? _tagsOrderDict;
@@ -106,7 +105,7 @@ public partial class CommitInfo : GitModuleControl
         _gitRevisionExternalLinksParser = new GitRevisionExternalLinksParser(_effectiveLinkDefinitionsProvider, _externalLinkRevisionParser);
         _gitDescribeProvider = new GitDescribeProvider(() => Module);
 
-        Color messageBackground = SystemColors.Window.MakeBackgroundDarkerBy(0.04);
+        Color messageBackground = SystemColors.Window.MakeDarkerBy(0.04);
         pnlCommitMessage.BackColor = messageBackground;
         rtbxCommitMessage.BackColor = messageBackground;
 
@@ -145,6 +144,8 @@ public partial class CommitInfo : GitModuleControl
         {
             _asyncLoadCancellation.Dispose();
 
+            UnsubscribeFromUICommandsChanged();
+
             components?.Dispose();
         }
 
@@ -163,20 +164,66 @@ public partial class CommitInfo : GitModuleControl
 
         if (source is null)
         {
+            UnsubscribeFromUICommandsChanged();
             _linkFactory = null;
             _commitDataBodyRenderer = null;
             _refsFormatter = null;
         }
         else
         {
-            _linkFactory = source.UICommands.GetRequiredService<ILinkFactory>();
-            _commitDataBodyRenderer = new CommitDataBodyRenderer(() => Module, _linkFactory);
-            _refsFormatter = new RefsFormatter(_linkFactory);
+            EnsureRenderersInitialized(source.UICommands);
 
-            source.UICommandsChanged += delegate { RefreshSortedTags(); };
+            if (!_hasSubscribedToUICommandsChanged)
+            {
+                source.UICommandsChanged += OnUICommandsChanged;
+                _hasSubscribedToUICommandsChanged = true;
+            }
 
             // call this event handler also now (necessary for "Contained in branches/tags")
-            RefreshSortedTags();
+            TriggerRefreshSortedTags();
+        }
+    }
+
+    private void UnsubscribeFromUICommandsChanged()
+    {
+        if (!_hasSubscribedToUICommandsChanged)
+        {
+            return;
+        }
+
+        UICommandsSource.UICommandsChanged -= OnUICommandsChanged;
+        _hasSubscribedToUICommandsChanged = false;
+    }
+
+    private void EnsureRenderersInitialized(IServiceProvider serviceProvider)
+    {
+        if (_linkFactory is not null)
+        {
+            return;
+        }
+
+        _linkFactory = serviceProvider.GetRequiredService<ILinkFactory>();
+        _commitDataBodyRenderer = new CommitDataBodyRenderer(() => Module, _linkFactory);
+        _refsFormatter = new RefsFormatter(_linkFactory);
+    }
+
+    private void OnUICommandsChanged(object? sender, GitUICommandsChangedEventArgs e)
+    {
+        if (sender is not IGitUICommandsSource)
+        {
+            return;
+        }
+
+        // Cancel unconditionally: any in-flight load belongs to the previous repository.
+        CancellationToken cancellationToken = _asyncLoadCancellation.Next();
+        TriggerRefreshSortedTags();
+
+        ClearRevisionDetailsDisplay();
+        UpdateRevisionInfo();
+
+        if (_revision is not null && tableLayout.Visible)
+        {
+            ReloadCommitInfo(cancellationToken);
         }
     }
 
@@ -185,8 +232,10 @@ public partial class CommitInfo : GitModuleControl
         LoadHotkeys(FormBrowse.HotkeySettingsName);
     }
 
-    private void RefreshSortedTags()
+    private void TriggerRefreshSortedTags()
     {
+        _tagsOrderDict = null;
+
         if (!Module.IsValidGitWorkingDir())
         {
             return;
@@ -213,7 +262,7 @@ public partial class CommitInfo : GitModuleControl
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBoxes.Show(this, ex.Message, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -227,6 +276,7 @@ public partial class CommitInfo : GitModuleControl
         if (revision is null)
         {
             tableLayout.Visible = false;
+            ClearRevisionDetailsDisplay();
             return;
         }
 
@@ -275,13 +325,10 @@ public partial class CommitInfo : GitModuleControl
         Dictionary<string, int> dict = [];
         foreach (string entry in tree.LazySplit('\n'))
         {
-            if (dict.ContainsKey(entry))
+            if (dict.TryAdd(entry, i))
             {
-                continue;
+                ++i;
             }
-
-            dict.Add(entry, i);
-            i++;
         }
 
         return dict;
@@ -300,7 +347,7 @@ public partial class CommitInfo : GitModuleControl
         catch (RefsWarningException ex)
         {
             await this.SwitchToMainThreadAsync();
-            MessageBox.Show(this, string.Format("{0}{1}{1}{2}", _brokenRefs.Text, Environment.NewLine, ex.Message), _repoFailure.Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBoxes.Show(this, string.Format("{0}{1}{1}{2}", _brokenRefs.Text, Environment.NewLine, ex.Message), _repoFailure.Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -324,11 +371,7 @@ public partial class CommitInfo : GitModuleControl
         _tags = null;
         _annotatedTagsMessages = null;
 
-        _annotatedTagsInfo = "";
-        _linksInfo = "";
-        _branchInfo = "";
-        _tagInfo = "";
-        _gitDescribeInfo = "";
+        ClearRevisionDetailsDisplay();
 
         if (_revision is not null && !_revision.IsArtificial && !_revision.IsAutostash)
         {
@@ -344,7 +387,6 @@ public partial class CommitInfo : GitModuleControl
         else
         {
             rtbxCommitMessage.SetXHTMLText(GetFixCommitMessage());
-            RevisionInfo.Clear();
         }
 
         return;
@@ -364,7 +406,7 @@ public partial class CommitInfo : GitModuleControl
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (_revision.Body is null || (_revision.Notes is null && (AppSettings.ShowGitNotesColumn.Value || AppSettings.ShowGitNotes)))
+            if (_revision.Body is null || (_revision.Notes is null && (AppSettings.ShowGitNotesColumn || AppSettings.ShowGitNotes)))
             {
                 _commitDataManager.UpdateBodyAndNotes(_revision);
             }
@@ -536,13 +578,13 @@ public partial class CommitInfo : GitModuleControl
             {
                 await TaskScheduler.Default;
 
-                List<string> tags = [.. Module.GetAllTagsWhichContainGivenCommit(objectId, cancellationToken)];
+                string[] tags = [.. Module.GetAllTagsWhichContainGivenCommit(objectId, cancellationToken)];
 
                 await this.SwitchToMainThreadAsync(cancellationToken);
                 _tags = tags;
             }
 
-            async Task LoadBranchInfoAsync(ObjectId revision)
+            async Task LoadBranchInfoAsync(ObjectId objectId)
             {
                 await TaskScheduler.Default;
 
@@ -553,7 +595,7 @@ public partial class CommitInfo : GitModuleControl
                 // Include remote branches if requested
                 bool getRemote = AppSettings.CommitInfoShowContainedInBranchesRemote ||
                                  AppSettings.CommitInfoShowContainedInBranchesRemoteIfNoLocal;
-                List<string> branches = [.. Module.GetAllBranchesWhichContainGivenCommit(revision, getLocal, getRemote, cancellationToken)];
+                string[] branches = [.. Module.GetAllBranchesWhichContainGivenCommit(objectId, getLocal, getRemote, cancellationToken)];
 
                 await this.SwitchToMainThreadAsync(cancellationToken);
                 _branches = branches;
@@ -585,10 +627,10 @@ public partial class CommitInfo : GitModuleControl
                     if (!string.IsNullOrEmpty(precedingTag))
                     {
                         string tagString = ShowBranchesAsLinks ? linkFactory.CreateTagLink(precedingTag) : WebUtility.HtmlEncode(precedingTag);
-                        gitDescribeInfo.Append(WebUtility.HtmlEncode(_derivesFromTag.Text) + " " + tagString);
+                        gitDescribeInfo.Append(WebUtility.HtmlEncode(_derivesFromTag.Text)).Append(' ').Append(tagString);
                         if (!string.IsNullOrEmpty(commitCount))
                         {
-                            gitDescribeInfo.Append(" + " + commitCount + " " + WebUtility.HtmlEncode(_plusCommits.Text));
+                            gitDescribeInfo.Append(" + ").Append(commitCount).Append(' ').Append(WebUtility.HtmlEncode(_plusCommits.Text));
                         }
                     }
                     else
@@ -600,6 +642,16 @@ public partial class CommitInfo : GitModuleControl
                 }
             }
         }
+    }
+
+    private void ClearRevisionDetailsDisplay()
+    {
+        _annotatedTagsInfo = "";
+        _linksInfo = "";
+        _branchInfo = "";
+        _tagInfo = "";
+        _gitDescribeInfo = "";
+        RevisionInfo.Clear();
     }
 
     private void UpdateRevisionInfo()
@@ -632,14 +684,14 @@ public partial class CommitInfo : GitModuleControl
 
             if (_tags is not null && string.IsNullOrEmpty(_tagInfo))
             {
-                _tags.Sort(new TagsComparer(_tagsOrderDict));
+                Array.Sort(_tags, new TagsComparer(_tagsOrderDict));
                 _tagInfo = refsFormatter.FormatTags(_tags, ShowBranchesAsLinks, limit: !_showAllTags);
             }
         }
 
         if (_branches is not null && string.IsNullOrEmpty(_branchInfo))
         {
-            _branches.Sort(new BranchComparer(_branches, Module.GetSelectedBranch()));
+            Array.Sort(_branches, new BranchComparer(_branches, Module.GetSelectedBranch()));
             _branchInfo = refsFormatter.FormatBranches(_branches, ShowBranchesAsLinks, limit: !_showAllBranches);
         }
 
@@ -690,19 +742,19 @@ public partial class CommitInfo : GitModuleControl
 
     private void showContainedInBranchesToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.CommitInfoShowContainedInBranchesLocal = !AppSettings.CommitInfoShowContainedInBranchesLocal;
+        AppSettings.CommitInfoShowContainedInBranchesLocal.Value = !AppSettings.CommitInfoShowContainedInBranchesLocal;
         ReloadCommitInfo();
     }
 
     private void showContainedInTagsToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.CommitInfoShowContainedInTags = !AppSettings.CommitInfoShowContainedInTags;
+        AppSettings.CommitInfoShowContainedInTags.Value = !AppSettings.CommitInfoShowContainedInTags;
         ReloadCommitInfo();
     }
 
     private void showTagThisCommitDerivesFromMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.CommitInfoShowTagThisCommitDerivesFrom = !AppSettings.CommitInfoShowTagThisCommitDerivesFrom;
+        AppSettings.CommitInfoShowTagThisCommitDerivesFrom.Value = !AppSettings.CommitInfoShowTagThisCommitDerivesFrom;
         ReloadCommitInfo();
     }
 
@@ -714,19 +766,19 @@ public partial class CommitInfo : GitModuleControl
 
     private void showContainedInBranchesRemoteToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.CommitInfoShowContainedInBranchesRemote = !AppSettings.CommitInfoShowContainedInBranchesRemote;
+        AppSettings.CommitInfoShowContainedInBranchesRemote.Value = !AppSettings.CommitInfoShowContainedInBranchesRemote;
         ReloadCommitInfo();
     }
 
     private void showContainedInBranchesRemoteIfNoLocalToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.CommitInfoShowContainedInBranchesRemoteIfNoLocal = !AppSettings.CommitInfoShowContainedInBranchesRemoteIfNoLocal;
+        AppSettings.CommitInfoShowContainedInBranchesRemoteIfNoLocal.Value = !AppSettings.CommitInfoShowContainedInBranchesRemoteIfNoLocal;
         ReloadCommitInfo();
     }
 
     private void showMessagesOfAnnotatedTagsToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        AppSettings.ShowAnnotatedTagsMessages = !AppSettings.ShowAnnotatedTagsMessages;
+        AppSettings.ShowAnnotatedTagsMessages.Value = !AppSettings.ShowAnnotatedTagsMessages;
         ReloadCommitInfo();
     }
 
@@ -809,7 +861,7 @@ public partial class CommitInfo : GitModuleControl
             clientWidth -= SystemInformation.VerticalScrollBarWidth;
         }
 
-        int width = Math.Max(clientWidth, commitInfoHeader.Width + commitInfoHeader.Margin.Horizontal);
+        int width = clientWidth;
 
         tableLayout.ColumnStyles[0].SizeType = SizeType.Absolute;
         tableLayout.ColumnStyles[0].Width = width;
@@ -857,14 +909,14 @@ public partial class CommitInfo : GitModuleControl
         private readonly bool _isDetachedHead;
         private readonly Dictionary<string, int> _orderByBranch = [];
 
-        public BranchComparer(List<string> branches, string currentBranch)
+        public BranchComparer(string[] branches, string currentBranch)
         {
             _currentBranch = currentBranch;
             _isDetachedHead = DetachedHeadParser.IsDetachedHead(currentBranch);
-            string[] branchRegexes = AppSettings.PrioritizedBranchNames.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            string[] branchRegexes = AppSettings.PrioritizedBranchNames.Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             string[] localBranchRegexes = [.. branchRegexes.Select(regex => $"^({regex})$")];
             string[] remoteBranchRegexes = [.. branchRegexes.Select(regex => $"^{_remoteBranchPrefix}[^/]+/({regex})$")];
-            string[] remoteRegexes = [.. AppSettings.PrioritizedRemoteNames.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(regex => $"^{_remoteBranchPrefix}({regex})/")];
+            string[] remoteRegexes = [.. AppSettings.PrioritizedRemoteNames.Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(regex => $"^{_remoteBranchPrefix}({regex})/")];
 
             foreach (string branch in branches)
             {

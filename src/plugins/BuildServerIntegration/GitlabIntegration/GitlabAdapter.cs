@@ -15,7 +15,7 @@ namespace GitExtensions.Plugins.GitlabIntegration;
 [Export(typeof(IBuildServerAdapter))]
 [GitlabIntegrationMetadata(PluginName)]
 [PartCreationPolicy(CreationPolicy.NonShared)]
-public class GitlabAdapter : IBuildServerAdapter
+public sealed class GitlabAdapter : IBuildServerAdapter
 {
     public const string PluginName = "Gitlab";
     private readonly ConcurrentDictionary<string, DateTime> _loadedItems = new();
@@ -36,8 +36,19 @@ public class GitlabAdapter : IBuildServerAdapter
 
     public void Initialize(IBuildServerWatcher buildServerWatcher, SettingsSource config, Action openSettings, Func<ObjectId, bool>? isCommitInRevisionGrid = null)
     {
+        _loadedItems.Clear();
+
+        string instanceUrl = config.GetString("InstanceUrl", string.Empty);
+
+        // The API client requires an absolute base URI; incomplete or malformed settings
+        // must not break the revision grid.
+        if (!Uri.IsWellFormedUriString(instanceUrl, UriKind.Absolute))
+        {
+            return;
+        }
+
         _apiClient = _apiClientFactory.CreateGitlabApiClient(
-            config.GetString("InstanceUrl", string.Empty),
+            instanceUrl,
             config.GetString("ApiToken", string.Empty),
             config.GetInt("ProjectId", 0));
 
@@ -74,7 +85,11 @@ public class GitlabAdapter : IBuildServerAdapter
 
     private async Task ObserveBuildsAsync(DateTime? sinceDate, bool running, IObserver<BuildInfo> observer, CancellationToken cancellationToken)
     {
-        Validates.NotNull(_apiClient);
+        if (_apiClient is null)
+        {
+            observer.OnCompleted();
+            return;
+        }
 
         try
         {
@@ -89,23 +104,17 @@ public class GitlabAdapter : IBuildServerAdapter
                     totalPages = _pagesLimit.Value;
                 }
 
-                Task[] pagesTasks = new Task[totalPages - 1];
+                Task<PagedResponse<GitlabPipeline>>[] pagesTasks = new Task<PagedResponse<GitlabPipeline>>[totalPages - 1];
                 for (int i = 2; i <= totalPages; i++)
                 {
-                    Task<PagedResponse<GitlabPipeline>> pageTask = _apiClient.GetPipelinesAsync(sinceDate, running, i, cancellationToken);
-                    pagesTasks[i - 2] = pageTask.ContinueWith(x =>
-                        {
-                            ProcessLoadedBuilds(x.Result.Items, observer);
-                        },
-                        cancellationToken,
-                        TaskContinuationOptions.None,
-                        TaskScheduler.Current);
+                    pagesTasks[i - 2] = _apiClient.GetPipelinesAsync(sinceDate, running, i, cancellationToken);
                 }
 
-                await Task.Factory.ContinueWhenAll(pagesTasks, t =>
+                PagedResponse<GitlabPipeline>[] pages = await Task.WhenAll(pagesTasks);
+                foreach (PagedResponse<GitlabPipeline> page in pages)
                 {
-                    observer.OnCompleted();
-                }, cancellationToken);
+                    ProcessLoadedBuilds(page.Items, observer);
+                }
             }
             else
             {
@@ -118,9 +127,9 @@ public class GitlabAdapter : IBuildServerAdapter
                     currentPage = await _apiClient.GetPipelinesAsync(sinceDate, running, currentPage.NextPage.Value, cancellationToken);
                     ProcessLoadedBuilds(currentPage.Items, observer);
                 }
-
-                observer.OnCompleted();
             }
+
+            observer.OnCompleted();
         }
         catch (OperationCanceledException)
         {
@@ -143,6 +152,5 @@ public class GitlabAdapter : IBuildServerAdapter
     public void Dispose()
     {
         _apiClient?.Dispose();
-        GC.SuppressFinalize(this);
     }
 }

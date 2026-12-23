@@ -2,6 +2,7 @@
 using GitExtensions.Extensibility;
 using GitExtensions.Extensibility.Plugins;
 using GitExtensions.Extensibility.Settings;
+using GitUI.SettingControlBindings;
 using Microsoft;
 
 namespace GitUI.CommandsDialogs.SettingsDialog.Plugins;
@@ -35,7 +36,7 @@ public partial class PluginSettingsPage : AutoLayoutSettingsPage
 
             foreach (ISetting setting in settingsArray)
             {
-                AddSettingControl(setting.CreateControlBinding());
+                AddSettingControl(SettingControlBindingsProvider.CreateControlBinding(setting));
                 state.Append('.');
             }
         }
@@ -61,6 +62,11 @@ public partial class PluginSettingsPage : AutoLayoutSettingsPage
     {
         PluginSettingsPage result = Create<PluginSettingsPage>(pageHost, serviceProvider);
         result.Init(gitPlugin);
+
+        // Create<T>() enabled word boundaries before Init() generated the plugin's setting inputs,
+        // so those inputs were not yet present to be hooked. Re-run it now that they exist; it is
+        // idempotent for the controls already hooked.
+        result.EnableProperWordBoundaries();
         return result;
     }
 

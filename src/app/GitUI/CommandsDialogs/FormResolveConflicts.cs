@@ -3,7 +3,6 @@ using GitCommands;
 using GitCommands.Config;
 using GitCommands.Git;
 using GitCommands.Settings;
-using GitCommands.Utils;
 using GitExtensions.Extensibility;
 using GitExtensions.Extensibility.Git;
 using GitExtUtils;
@@ -45,6 +44,7 @@ public partial class FormResolveConflicts : GitModuleForm
     private readonly TranslationString _fileChangeLocallyAndRemotely = new("The file has been changed both locally ({0}) and remotely ({1}). Merge the changes.");
     private readonly TranslationString _fileCreatedLocallyAndRemotely = new("A file with the same name has been created locally ({0}) and remotely ({1}). Choose the file you want to keep or merge the files.");
     private readonly TranslationString _fileCreatedLocallyAndRemotelyLong = new("File '{0}' does not have a base revision." + Environment.NewLine + "A file with the same name has been created locally ({1}) and remotely ({2}) causing this conflict." + Environment.NewLine + Environment.NewLine + "Choose the file you want to keep, merge the files or delete the file?");
+    private readonly TranslationString _fileDeletedLocallyAndRemotely = new("The file has been deleted both locally ({0}) and remotely ({1}).");
     private readonly TranslationString _fileDeletedLocallyAndModifiedRemotely = new("The file has been deleted locally ({0}) and modified remotely ({1}). Choose to delete the file or keep the modified version.");
     private readonly TranslationString _fileDeletedLocallyAndModifiedRemotelyLong = new("File '{0}' does not have a local revision." + Environment.NewLine + "The file has been deleted locally ({1}) but modified remotely ({2})." + Environment.NewLine + Environment.NewLine + "Choose to delete the file or keep the modified version.");
     private readonly TranslationString _filesDeletedLocallyAndModifiedRemotelyLong = new("'{0}' and {1} other out of {2} selected files do not have a local revision." + Environment.NewLine + "The files have been deleted locally, but modified remotely" + Environment.NewLine + Environment.NewLine + "Choose to delete the files or keep the modified versions.");
@@ -60,6 +60,8 @@ public partial class FormResolveConflicts : GitModuleForm
     private readonly TranslationString _deleteFileButtonText = new("Delete file");
     private readonly TranslationString _keepModifiedButtonText = new("Keep modified");
     private readonly TranslationString _keepBaseButtonText = new("Keep base file");
+    private readonly TranslationString _diffBaseWithModifiedButtonText = new("Diff base with modified");
+    private readonly TranslationString _diffBaseWithModifiedButtonDescription = new("Opens the difftool. This dialog stays open, so solve conflict afterwards.");
 
     private readonly TranslationString _solveMergeConflictApplyToAllCheckBoxText = new("Apply to '{0}' and {1} other file(s)");
     private readonly TranslationString _solveMergeConflictDialogCaption = new("Solve merge conflict");
@@ -89,6 +91,7 @@ public partial class FormResolveConflicts : GitModuleForm
     private readonly TranslationString _chooseBaseFileFailedText = new("Choose base file failed.");
     private readonly TranslationString _chooseLocalFileFailedText = new("Choose local file failed.");
     private readonly TranslationString _chooseRemoteFileFailedText = new("Choose remote file failed.");
+    private readonly TranslationString _chooseFileFailedDetailFormat = new("File: {0}");
 
     private readonly TranslationString _currentFormatFilter =
         new("Current format (*.{0})");
@@ -132,6 +135,7 @@ public partial class FormResolveConflicts : GitModuleForm
     private int _conflictItemsCount;
     private readonly CancellationTokenSequence _customDiffToolsSequence = new();
     private bool _inTheMiddleOfRebase;
+    private Action<TaskDialogPage>? _solveMergeConflictDialogPageCreatedForTests;
 
     public FormResolveConflicts(IGitUICommands commands, bool offerCommit = true)
         : base(commands)
@@ -169,12 +173,14 @@ public partial class FormResolveConflicts : GitModuleForm
 
     private void Mergetool_Click(object sender, EventArgs e)
     {
-        using (WaitCursorScope.Enter())
+        this.InvokeAndForget(async () =>
         {
-            Directory.SetCurrentDirectory(Module.WorkingDir);
-            Module.RunMergeTool();
-            Initialize();
-        }
+            using (FormBusyScope.Enter(this))
+            {
+                await Task.Run(() => Module.RunMergeTool());
+                Initialize();
+            }
+        });
     }
 
     private readonly bool _offerCommit;
@@ -284,8 +290,9 @@ public partial class FormResolveConflicts : GitModuleForm
 
                 if (!Module.InTheMiddleOfPatch() && !_inTheMiddleOfRebase && _offerCommit)
                 {
-                    if (AppSettings.DontConfirmCommitAfterConflictsResolved ||
-                        MessageBox.Show(this, _allConflictsResolved.Text, _allConflictsResolvedCaption.Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                    bool commitConfirmed = MessageBoxes.ConfirmSuppressible(this, _allConflictsResolved.Text, _allConflictsResolvedCaption.Text, AppSettings.DontConfirmCommitAfterConflictsResolved);
+
+                    if (commitConfirmed)
                     {
                         UICommands.StartCommitDialog(this);
                     }
@@ -309,7 +316,7 @@ public partial class FormResolveConflicts : GitModuleForm
 
     private ConflictData GetConflict()
     {
-        return (ConflictData)ConflictedFiles.SelectedRows[0].DataBoundItem;
+        return (ConflictData)ConflictedFiles.SelectedRows[0].DataBoundItem!;
     }
 
     private (IReadOnlyList<ConflictData> conflicts,
@@ -319,7 +326,7 @@ public partial class FormResolveConflicts : GitModuleForm
     {
         IReadOnlyList<ConflictData> conflicts = ConflictedFiles.SelectedRows
             .Cast<DataGridViewRow>()
-            .Select(selectedRow => (ConflictData)selectedRow.DataBoundItem)
+            .Select(selectedRow => (ConflictData)selectedRow.DataBoundItem!)
             .ToArray();
 
         _conflictItemsCount = conflicts.Count;
@@ -388,7 +395,7 @@ public partial class FormResolveConflicts : GitModuleForm
 
     private bool TryMergeWithScript(string fileName, string? baseFileName, string? localFileName, string? remoteFileName)
     {
-        if (!EnvUtils.RunningOnWindows())
+        if (!OperatingSystem.IsWindows())
         {
             return false;
         }
@@ -401,17 +408,17 @@ public partial class FormResolveConflicts : GitModuleForm
                 return false;
             }
 
-            string dir = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "Diff-Scripts").EnsureTrailingPathSeparator();
+            string dir = Path.Join(Path.GetDirectoryName(Application.ExecutablePath)!, "Diff-Scripts").EnsureTrailingPathSeparator();
             if (Directory.Exists(dir))
             {
-                if (_mergeScripts.TryGetValue(extension, out string mergeScript) &&
-                    File.Exists(Path.Combine(dir!, mergeScript)))
+                if (_mergeScripts.TryGetValue(extension!, out string? mergeScript) &&
+                    File.Exists(Path.Join(dir!, mergeScript)))
                 {
-                    if (MessageBox.Show(this, string.Format(_uskUseCustomMergeScript.Text, mergeScript),
+                    if (MessageBoxes.Show(this, string.Format(_uskUseCustomMergeScript.Text, mergeScript),
                                         _uskUseCustomMergeScriptCaption.Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) ==
                         DialogResult.Yes)
                     {
-                        UseMergeWithScript(fileName, Path.Combine(dir, mergeScript), baseFileName, localFileName, remoteFileName);
+                        UseMergeWithScript(fileName, Path.Join(dir, mergeScript), baseFileName, localFileName, remoteFileName);
 
                         return true;
                     }
@@ -420,7 +427,7 @@ public partial class FormResolveConflicts : GitModuleForm
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Merge using script failed.\n" + ex, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBoxes.Show(this, "Merge using script failed.\n" + ex, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
 
         return false;
@@ -429,7 +436,7 @@ public partial class FormResolveConflicts : GitModuleForm
     private void UseMergeWithScript(string fileName, string mergeScript, string? baseFileName, string? localFileName, string? remoteFileName)
     {
         // get timestamp of file before merge. This is an extra check to verify if merge was successfully
-        string filePath = _fullPathResolver.Resolve(fileName);
+        string? filePath = _fullPathResolver.Resolve(fileName);
         DateTime lastWriteTimeBeforeMerge = File.Exists(filePath) ? File.GetLastWriteTime(filePath) : DateTime.Now;
 
         ArgumentBuilder args =
@@ -443,7 +450,7 @@ public partial class FormResolveConflicts : GitModuleForm
 
         new Executable("wscript", Module.WorkingDir).Start(args);
 
-        if (MessageBox.Show(this, string.Format(_askMergeConflictSolvedAfterCustomMergeScript.Text,
+        if (MessageBoxes.Show(this, string.Format(_askMergeConflictSolvedAfterCustomMergeScript.Text,
             FixPath(filePath)), _askMergeConflictSolvedCaption.Text,
             MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
         {
@@ -452,7 +459,7 @@ public partial class FormResolveConflicts : GitModuleForm
             // The file is not modified, do not stage file and present warning
             if (lastWriteTimeBeforeMerge == lastWriteTimeAfterMerge)
             {
-                MessageBox.Show(this, _fileUnchangedAfterMerge.Text, "Information", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBoxes.Show(this, _fileUnchangedAfterMerge.Text, "Information", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             else
             {
@@ -541,26 +548,26 @@ public partial class FormResolveConflicts : GitModuleForm
         progressBar.Visible = true;
     }
 
-    private void ResolveItemConflict(ConflictData item)
+    private async Task ResolveItemConflictAsync(ConflictData item)
     {
         ItemType itemType = GetItemType(item.Filename);
         if (itemType == ItemType.Submodule)
         {
-            FormMergeSubmodule form = new(UICommands, item.Filename);
-            if (form.ShowDialog() == DialogResult.OK)
+            using FormMergeSubmodule form = new(UICommands, item.Filename);
+            if (await form.ShowDialogAsync() == DialogResult.OK)
             {
                 StageFile(item.Filename);
             }
         }
         else if (itemType == ItemType.File)
         {
-            ResolveFilesConflict(item);
+            await ResolveFilesConflictAsync(item);
         }
     }
 
-    private void ResolveFilesConflict(ConflictData item)
+    private async Task ResolveFilesConflictAsync(ConflictData item)
     {
-        (string baseFile, string localFile, string remoteFile) = Module.CheckoutConflictedFiles(item);
+        (string? baseFile, string? localFile, string? remoteFile) = Module.CheckoutConflictedFiles(item);
 
         try
         {
@@ -575,7 +582,7 @@ public partial class FormResolveConflicts : GitModuleForm
 
                 if (FileHelper.IsBinaryFileName(Module, item.Local.Filename))
                 {
-                    if (MessageBox.Show(this, string.Format(_fileIsBinary.Text, _mergetool),
+                    if (MessageBoxes.Show(this, string.Format(_fileIsBinary.Text, _mergetool),
                             TranslatedStrings.Warning, MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
                             MessageBoxDefaultButton.Button2) == DialogResult.No)
                     {
@@ -586,8 +593,11 @@ public partial class FormResolveConflicts : GitModuleForm
 
                 if (string.IsNullOrWhiteSpace(_mergetoolCmd) || string.IsNullOrWhiteSpace(_mergetoolPath))
                 {
-                    // mergetool is set, but arguments cannot be manipulated
-                    Module.RunMergeTool(item.Filename);
+                    using (FormBusyScope.Enter(this))
+                    {
+                        // mergetool is set, but arguments cannot be manipulated
+                        await Task.Run(() => Module.RunMergeTool(item.Filename));
+                    }
 
                     // git-mergetool does not provide exit status, do not stage
                     return;
@@ -603,7 +613,7 @@ public partial class FormResolveConflicts : GitModuleForm
                 if (item.Base.Filename is null)
                 {
                     string text = string.Format(_noBaseRevision.Text, item.Filename);
-                    DialogResult result = MessageBox.Show(this, text, _noBaseFileMergeCaption.Text,
+                    DialogResult result = MessageBoxes.Show(this, text, _noBaseFileMergeCaption.Text,
                         MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
                     if (result == DialogResult.Yes)
                     {
@@ -622,18 +632,21 @@ public partial class FormResolveConflicts : GitModuleForm
                 arguments = arguments.Replace("$MERGED", item.Filename);
 
                 // get timestamp of file before merge. This is an extra check to verify if merge was successful
-                string filePath = _fullPathResolver.Resolve(item.Filename);
+                string? filePath = _fullPathResolver.Resolve(item.Filename);
                 DateTime lastWriteTimeBeforeMerge = File.Exists(filePath) ? File.GetLastWriteTime(filePath) : DateTime.Now;
 
                 ExecutionResult res;
                 try
                 {
-                    res = new Executable(_mergetoolPath, Module.WorkingDir).Execute(arguments, throwOnErrorExit: false);
+                    using (FormBusyScope.Enter(this))
+                    {
+                        res = await new Executable(_mergetoolPath, Module.WorkingDir).ExecuteAsync(arguments, throwOnErrorExit: false);
+                    }
                 }
                 catch (Exception)
                 {
                     string text = string.Format(_errorStartingMergetool.Text, _mergetoolPath);
-                    MessageBox.Show(this, text, _noBaseFileMergeCaption.Text,
+                    MessageBoxes.Show(this, text, _noBaseFileMergeCaption.Text,
                         MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return;
                 }
@@ -652,7 +665,7 @@ public partial class FormResolveConflicts : GitModuleForm
                 if ((res.ExitCode == 1 && lastWriteTimeBeforeMerge != lastWriteTimeAfterMerge) ||
                     (res.ExitCode == 0 && lastWriteTimeBeforeMerge == lastWriteTimeAfterMerge))
                 {
-                    if (MessageBox.Show(this, _askMergeConflictSolved.Text, _askMergeConflictSolvedCaption.Text,
+                    if (MessageBoxes.Show(this, _askMergeConflictSolved.Text, _askMergeConflictSolvedCaption.Text,
                         MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                     {
                         StageFile(item.Filename);
@@ -696,7 +709,7 @@ public partial class FormResolveConflicts : GitModuleForm
 
         if (string.IsNullOrEmpty(_mergetool))
         {
-            MessageBox.Show(this, _noMergeTool.Text, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBoxes.Show(this, _noMergeTool.Text, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
 
@@ -719,7 +732,7 @@ public partial class FormResolveConflicts : GitModuleForm
                 }
             }
 
-            if (EnvUtils.RunningOnWindows() && _mergetoolCmd is not null)
+            if (OperatingSystem.IsWindows() && _mergetoolCmd is not null)
             {
                 // This only works when on Windows....
                 const string executablePattern = ".exe";
@@ -731,9 +744,9 @@ public partial class FormResolveConflicts : GitModuleForm
                 }
             }
 
-            if (!PathUtil.TryFindFullPath(_mergetoolPath, out string? fullPath))
+            if (!PathUtil.TryFindFullPath(_mergetoolPath!, out string? fullPath))
             {
-                MessageBox.Show(this, _noMergeToolConfigured.Text, TranslatedStrings.Warning, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBoxes.Show(this, _noMergeToolConfigured.Text, TranslatedStrings.Warning, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
 
@@ -745,12 +758,10 @@ public partial class FormResolveConflicts : GitModuleForm
 
     private bool ShowAbortMessage()
     {
-        if (MessageBox.Show(_abortCurrentOperation.Text, _resetCaption.Text,
+        if (MessageBoxes.Show(_abortCurrentOperation.Text, _resetCaption.Text,
             MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
         {
-            if (AppSettings.DontConfirmSecondAbortConfirmation ||
-                MessageBox.Show(_areYouSureYouWantDeleteFiles.Text, _areYouSureYouWantDeleteFilesCaption.Text,
-                MessageBoxButtons.YesNo, MessageBoxIcon.Exclamation) == DialogResult.Yes)
+            if (MessageBoxes.ConfirmSuppressible(this, _areYouSureYouWantDeleteFiles.Text, _areYouSureYouWantDeleteFilesCaption.Text, AppSettings.DontConfirmSecondAbortConfirmation, icon: TaskDialogIcon.Warning))
             {
                 return true;
             }
@@ -776,9 +787,9 @@ public partial class FormResolveConflicts : GitModuleForm
     private string GetLocalSideString() => _inTheMiddleOfRebase ? _theirs.Text : _ours.Text;
 
     private string GetShortHash(ConflictedFileData item)
-        => $"@{(item.ObjectId is null ? _deleted.Text : item.ObjectId.ToShortString())}";
+        => $"@{(item.ObjectId.IsZero ? _deleted.Text : item.ObjectId.ToShortString())}";
 
-    private void ConflictedFiles_SelectionChanged(object sender, EventArgs e)
+    private void ConflictedFiles_SelectionChanged(object? sender, EventArgs e)
     {
         UpdateConflictedFilesMenu();
     }
@@ -851,7 +862,10 @@ public partial class FormResolveConflicts : GitModuleForm
             (false, true, true) => string.Format(_fileCreatedLocallyAndRemotely.Text, localSide, remoteSide),
             (true, false, true) => string.Format(_fileDeletedLocallyAndModifiedRemotely.Text, localSide, remoteSide),
             (true, true, false) => string.Format(_fileModifiedLocallyAndDeletedRemotely.Text, localSide, remoteSide),
-            _ => conflictDescription.Text
+            (true, false, false) => string.Format(_fileDeletedLocallyAndRemotely.Text, localSide, remoteSide),
+
+            // Describing nothing is better than keeping the description of the file selected before
+            _ => string.Empty
         };
 
         baseFileName.Text = baseFileExists ? item.Base.Filename : _noBase.Text;
@@ -871,6 +885,10 @@ public partial class FormResolveConflicts : GitModuleForm
     {
         using (WaitCursorScope.Enter())
         {
+            // Each context-menu action is a fresh batch: an "apply to all" choice left ticked by a
+            // previous, unrelated action (e.g. choose local) must not silently carry over here.
+            _solveMergeConflictApplyToAll = false;
+
             foreach (ConflictData conflictItem in GetConflicts().conflicts)
             {
                 if (CheckForBaseRevision(conflictItem))
@@ -888,9 +906,9 @@ public partial class FormResolveConflicts : GitModuleForm
 
     private void ChooseBaseOnConflict(string fileName)
     {
-        if (!Module.HandleConflictSelectSide(fileName, "BASE"))
+        if (!Module.HandleConflictSelectSide(fileName, "BASE", out string errorMessage))
         {
-            MessageBox.Show(this, _chooseBaseFileFailedText.Text, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBoxes.ShowError(this, $"{_chooseBaseFileFailedText.Text}{Environment.NewLine}{Environment.NewLine}{string.Format(_chooseFileFailedDetailFormat.Text, fileName)}{Environment.NewLine}{errorMessage}", TranslatedStrings.Error);
         }
     }
 
@@ -898,6 +916,10 @@ public partial class FormResolveConflicts : GitModuleForm
     {
         using (WaitCursorScope.Enter())
         {
+            // Each context-menu action is a fresh batch: an "apply to all" choice left ticked by a
+            // previous, unrelated action (e.g. choose base) must not silently carry over here.
+            _solveMergeConflictApplyToAll = false;
+
             foreach (ConflictData conflictItem in GetConflicts().conflicts)
             {
                 if (CheckForLocalRevision(conflictItem))
@@ -915,9 +937,9 @@ public partial class FormResolveConflicts : GitModuleForm
 
     private void ChooseLocalOnConflict(string fileName)
     {
-        if (!Module.HandleConflictSelectSide(fileName, "LOCAL"))
+        if (!Module.HandleConflictSelectSide(fileName, "LOCAL", out string errorMessage))
         {
-            MessageBox.Show(this, _chooseLocalFileFailedText.Text, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBoxes.ShowError(this, $"{_chooseLocalFileFailedText.Text}{Environment.NewLine}{Environment.NewLine}{string.Format(_chooseFileFailedDetailFormat.Text, fileName)}{Environment.NewLine}{errorMessage}", TranslatedStrings.Error);
         }
     }
 
@@ -925,6 +947,10 @@ public partial class FormResolveConflicts : GitModuleForm
     {
         using (WaitCursorScope.Enter())
         {
+            // Each context-menu action is a fresh batch: an "apply to all" choice left ticked by a
+            // previous, unrelated action (e.g. choose local) must not silently carry over here.
+            _solveMergeConflictApplyToAll = false;
+
             foreach (ConflictData conflictItem in GetConflicts().conflicts)
             {
                 if (CheckForRemoteRevision(conflictItem))
@@ -942,14 +968,14 @@ public partial class FormResolveConflicts : GitModuleForm
 
     private void ChooseRemoteOnConflict(string fileName)
     {
-        if (!Module.HandleConflictSelectSide(fileName, "REMOTE"))
+        if (!Module.HandleConflictSelectSide(fileName, "REMOTE", out string errorMessage))
         {
-            MessageBox.Show(this, _chooseRemoteFileFailedText.Text, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBoxes.ShowError(this, $"{_chooseRemoteFileFailedText.Text}{Environment.NewLine}{Environment.NewLine}{string.Format(_chooseFileFailedDetailFormat.Text, fileName)}{Environment.NewLine}{errorMessage}", TranslatedStrings.Error);
         }
     }
 
     private TaskDialogPage CreateSolveMergeConflictTaskDialogPage(string text, string instructionText, string caption, string applyToAllCheckBoxText,
-        string keepLocalButtonText, string keepRemoteButtonText, string keepBaseButtonText)
+        string keepLocalButtonText, string keepRemoteButtonText, string keepBaseButtonText, (string Text, Action Show)? diff)
     {
         TaskDialogPage page = new()
         {
@@ -991,19 +1017,42 @@ public partial class FormResolveConflicts : GitModuleForm
         page.Buttons.Add(btnKeepRemote);
         page.Buttons.Add(btnKeepBase);
 
+        // Diff: only a look at the changes, not a resolution. The dialog stays open so that the file is
+        // resolved with one of the choices above; hence the diff can never be applied to all files.
+        if (diff is { } diffButton)
+        {
+            TaskDialogCommandLinkButton btnDiff = new(diffButton.Text, _diffBaseWithModifiedButtonDescription.Text)
+            {
+                AllowCloseDialog = false
+            };
+            btnDiff.Click += (_, _) => diffButton.Show();
+            page.Buttons.Add(btnDiff);
+        }
+
+        _solveMergeConflictDialogPageCreatedForTests?.Invoke(page);
+
         return page;
     }
 
     private void OpenSolveMergeConflictDialogAndExecuteSelectedMergeAction(Action<ConflictResolutionPreference> selectedMergeAction,
         string dialogText, string dialogInstructionText, string dialogCaption, string dialogFooterCheckboxText,
-        string keepLocalButtonText, string keepRemoteButtonText, string keepBaseButtonText)
+        string keepLocalButtonText, string keepRemoteButtonText, string keepBaseButtonText, (string Text, Action Show)? diff = null)
     {
         if (!_solveMergeConflictApplyToAll)
         {
             TaskDialogPage page = CreateSolveMergeConflictTaskDialogPage(dialogText, dialogInstructionText, dialogCaption, dialogFooterCheckboxText,
-                keepLocalButtonText, keepRemoteButtonText, keepBaseButtonText);
+                keepLocalButtonText, keepRemoteButtonText, keepBaseButtonText, diff);
 
-            TaskDialog.ShowDialog(Handle, page);
+            TaskDialogButton answer = TaskDialog.ShowDialog(Handle, page);
+
+            // Dismissing the dialog (Cancel/Esc) is not an answer, so it must not be remembered as
+            // one, and the previously selected action (from _solveMergeConflictDialogResult) must
+            // not be silently (re-)applied to this file.
+            if (answer == TaskDialogButton.Cancel)
+            {
+                return;
+            }
+
             _solveMergeConflictApplyToAll = page.Verification?.Checked ?? false;
         }
 
@@ -1036,7 +1085,7 @@ public partial class FormResolveConflicts : GitModuleForm
                 }
             },
             string.Format(_fileBinaryChooseLocalBaseRemote.Text, item.Local.Filename, GetLocalSideString(), GetRemoteSideString()),
-            string.Empty,
+            item.Filename,
             _solveMergeConflictDialogCaption.Text,
             _solveMergeConflictDialogCheckboxText,
             string.Format(_chooseLocalButtonText.Text + " ({0})", GetLocalSideString()),
@@ -1080,7 +1129,7 @@ public partial class FormResolveConflicts : GitModuleForm
                 }
             },
             string.Format(_fileCreatedLocallyAndRemotelyLong.Text, item.Filename, GetLocalSideString(), GetRemoteSideString()),
-            string.Empty,
+            item.Filename,
             _solveMergeConflictDialogCaption.Text,
             _solveMergeConflictDialogCheckboxText,
             string.Format(_chooseLocalButtonText.Text + " ({0})", GetLocalSideString()),
@@ -1148,12 +1197,13 @@ public partial class FormResolveConflicts : GitModuleForm
                 _filesDeletedLocallyAndModifiedRemotelySolved--;
             },
             dialogText,
-            string.Empty,
+            item.Filename,
             _solveMergeConflictDialogCaption.Text,
             (_filesDeletedLocallyAndModifiedRemotelySolved > 1) ? string.Format(_solveMergeConflictApplyToAllCheckBoxText.Text, item.Filename, _filesDeletedLocallyAndModifiedRemotelySolved - 1) : string.Empty,
             string.Format(_deleteFileButtonText.Text + " ({0})", GetLocalSideString()),
             string.Format(_keepModifiedButtonText.Text + " ({0})", GetRemoteSideString()),
-            string.Format(_keepBaseButtonText.Text + " ({0})", GetLocalSideString()));
+            string.Format(_keepBaseButtonText.Text + " ({0})", GetLocalSideString()),
+            GetDiffBaseWithModified(item, item.Remote, stage: 3, GetRemoteSideString()));
 
         return false;
     }
@@ -1216,57 +1266,79 @@ public partial class FormResolveConflicts : GitModuleForm
                 _filesModifiedLocallyAndDeletedRemotelySolved--;
             },
             dialogText,
-            string.Empty,
+            item.Filename,
             _solveMergeConflictDialogCaption.Text,
             (_filesModifiedLocallyAndDeletedRemotelySolved > 1) ? string.Format(_solveMergeConflictApplyToAllCheckBoxText.Text, item.Filename, _filesModifiedLocallyAndDeletedRemotelySolved - 1) : string.Empty,
             string.Format(_keepModifiedButtonText.Text + " ({0})", GetLocalSideString()),
             string.Format(_deleteFileButtonText.Text + " ({0})", GetRemoteSideString()),
-            _keepBaseButtonText.Text);
+            _keepBaseButtonText.Text,
+            GetDiffBaseWithModified(item, item.Local, stage: 2, GetLocalSideString()));
 
         return false;
     }
 
+    /// <summary>
+    ///  Gets the choice to diff the base with the side which still has the file, which is what the
+    ///  user needs to see to decide between keeping the modified file and deleting it.
+    /// </summary>
+    /// <returns><see langword="null"/> if there is no base to diff with.</returns>
+    private (string Text, Action Show)? GetDiffBaseWithModified(ConflictData item, ConflictedFileData modified, int stage, string modifiedSide)
+    {
+        if (item.Base.Filename is not string itemBaseFileName || modified.Filename is not string modifiedFileName)
+        {
+            return null;
+        }
+
+        // Diff the index stages (1 = base, 2 = local, 3 = remote) rather than their blobs,
+        // so that the difftool gets file names with the extension of the conflicted file.
+        return (string.Format(_diffBaseWithModifiedButtonText.Text + " ({0})", modifiedSide),
+            () => Module.OpenFilesWithDifftool($":1:{itemBaseFileName}", $":{stage}:{modifiedFileName}", customTool: null));
+    }
+
     private void OpenMergeTool()
     {
-        using (WaitCursorScope.Enter())
+        this.InvokeAndForget(async () =>
         {
-            try
+            using (FormBusyScope.Enter(this))
             {
-                (IReadOnlyList<ConflictData> conflictItems,
-                    IReadOnlyList<ConflictData> filesDeletedLocallyAndModifiedRemotely,
-                    IReadOnlyList<ConflictData> filesModifiedLocallyAndDeletedRemotely,
-                    IReadOnlyList<ConflictData> filesRemaining)
-                    = GetConflicts();
-
-                _solveMergeConflictApplyToAll = false;
-                foreach (ConflictData conflictData in filesDeletedLocallyAndModifiedRemotely)
+                try
                 {
-                    IncrementProgressBarValue();
-                    ResolveItemConflict(conflictData);
+                    (IReadOnlyList<ConflictData> conflictItems,
+                        IReadOnlyList<ConflictData> filesDeletedLocallyAndModifiedRemotely,
+                        IReadOnlyList<ConflictData> filesModifiedLocallyAndDeletedRemotely,
+                        IReadOnlyList<ConflictData> filesRemaining)
+                        = GetConflicts();
+
+                    _solveMergeConflictApplyToAll = false;
+                    foreach (ConflictData conflictData in filesDeletedLocallyAndModifiedRemotely)
+                    {
+                        IncrementProgressBarValue();
+                        await ResolveItemConflictAsync(conflictData);
+                    }
+
+                    _solveMergeConflictApplyToAll = false;
+                    foreach (ConflictData conflictData in filesModifiedLocallyAndDeletedRemotely)
+                    {
+                        IncrementProgressBarValue();
+                        await ResolveItemConflictAsync(conflictData);
+                    }
+
+                    _solveMergeConflictDialogCheckboxText = string.Empty; // Hide checkbox "apply to all"
+                    _solveMergeConflictApplyToAll = false;
+                    foreach (ConflictData conflictData in filesRemaining)
+                    {
+                        IncrementProgressBarValue();
+                        await ResolveItemConflictAsync(conflictData);
+                    }
                 }
-
-                _solveMergeConflictApplyToAll = false;
-                foreach (ConflictData conflictData in filesModifiedLocallyAndDeletedRemotely)
+                finally
                 {
-                    IncrementProgressBarValue();
-                    ResolveItemConflict(conflictData);
-                }
-
-                _solveMergeConflictDialogCheckboxText = string.Empty; // Hide checkbox "apply to all"
-                _solveMergeConflictApplyToAll = false;
-                foreach (ConflictData conflictData in filesRemaining)
-                {
-                    IncrementProgressBarValue();
-                    ResolveItemConflict(conflictData);
+                    _solveMergeConflictApplyToAll = false;
+                    StopAndHideProgressBar();
+                    Initialize();
                 }
             }
-            finally
-            {
-                _solveMergeConflictApplyToAll = false;
-                StopAndHideProgressBar();
-                Initialize();
-            }
-        }
+        });
     }
 
     private void OpenMergetool_Click(object sender, EventArgs e)
@@ -1274,27 +1346,29 @@ public partial class FormResolveConflicts : GitModuleForm
         OpenMergeTool();
     }
 
-    private void customMergetool_Click(object sender, EventArgs e)
+    private void customMergetool_Click(object? sender, EventArgs e)
     {
-        ToolStripMenuItem item = sender as ToolStripMenuItem;
+        ToolStripMenuItem? item = sender as ToolStripMenuItem;
         if (item?.DropDownItems != null)
         {
             // "main menu" clicked, cancel dropdown manually, invoke default mergetool
             item.HideDropDown();
-            item.Owner.Hide();
+            item.Owner?.Hide();
         }
 
-        using (WaitCursorScope.Enter())
+        this.InvokeAndForget(async () =>
         {
-            string customTool = item?.Tag as string;
-
-            foreach (ConflictData conflict in GetConflicts().conflicts)
+            using (FormBusyScope.Enter(this))
             {
-                Directory.SetCurrentDirectory(Module.WorkingDir);
-                Module.RunMergeTool(fileName: conflict.Filename, customTool: customTool);
-                Initialize();
+                string? customTool = item?.Tag as string;
+
+                foreach (ConflictData conflict in GetConflicts().conflicts)
+                {
+                    await Task.Run(() => Module.RunMergeTool(fileName: conflict.Filename, customTool: customTool));
+                    Initialize();
+                }
             }
-        }
+        });
     }
 
     private void ContextOpenBaseWith_Click(object sender, EventArgs e)
@@ -1319,7 +1393,7 @@ public partial class FormResolveConflicts : GitModuleForm
 
             if (!Module.HandleConflictsSaveSide(conflictData.Filename, fileName, side))
             {
-                MessageBox.Show(this, _failureWhileOpenFile.Text, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBoxes.Show(this, _failureWhileOpenFile.Text, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
 
             OsShellUtil.OpenAs(fileName);
@@ -1358,7 +1432,7 @@ public partial class FormResolveConflicts : GitModuleForm
         {
             ConflictData conflictData = GetConflict();
             string fileName = PathUtil.GetFileName(conflictData.Filename);
-            string initialDirectory = _fullPathResolver.Resolve(Path.GetDirectoryName(conflictData.Filename));
+            string? initialDirectory = _fullPathResolver.Resolve(Path.GetDirectoryName(conflictData.Filename));
 
             using SaveFileDialog fileDialog = new()
             {
@@ -1374,7 +1448,7 @@ public partial class FormResolveConflicts : GitModuleForm
             {
                 if (!Module.HandleConflictsSaveSide(conflictData.Filename, fileDialog.FileName, side))
                 {
-                    MessageBox.Show(this, _failureWhileSaveFile.Text, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBoxes.Show(this, _failureWhileSaveFile.Text, TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
         }
@@ -1554,4 +1628,22 @@ public partial class FormResolveConflicts : GitModuleForm
     }
 
     #endregion
+
+    internal TestAccessor GetTestAccessor() => new(this);
+
+    internal readonly struct TestAccessor(FormResolveConflicts form)
+    {
+        /// <summary>
+        ///  Called with each "Solve merge conflict" dialog page before it is shown.
+        /// </summary>
+        public Action<TaskDialogPage>? SolveMergeConflictDialogPageCreated
+        {
+            get => form._solveMergeConflictDialogPageCreatedForTests;
+            set => form._solveMergeConflictDialogPageCreatedForTests = value;
+        }
+
+        public bool CheckForLocalRevision(ConflictData item) => form.CheckForLocalRevision(item);
+
+        public bool CheckForRemoteRevision(ConflictData item) => form.CheckForRemoteRevision(item);
+    }
 }

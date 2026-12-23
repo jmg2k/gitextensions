@@ -1,15 +1,16 @@
 ﻿namespace GitUI.LeftPanel;
 
-internal sealed class Nodes : IEnumerable<Node>
+internal sealed class Nodes(Tree? tree) : IReadOnlyCollection<Node>
 {
     private readonly List<Node> _nodesList = [];
 
-    public Tree? Tree { get; }
+    public int Count => _nodesList.Count;
 
-    public Nodes(Tree? tree)
-    {
-        Tree = tree;
-    }
+    public Node? LastNode => _nodesList.Count > 0 ? _nodesList[^1] : null;
+
+    public Tree? Tree { get; } = tree;
+
+    public Node this[int index] => _nodesList[index];
 
     /// <summary>
     /// Adds a new node to the collection.
@@ -30,14 +31,22 @@ internal sealed class Nodes : IEnumerable<Node>
         _nodesList.Clear();
     }
 
-    public IEnumerator<Node> GetEnumerator()
-        => _nodesList.GetEnumerator();
+    #region Enumerators
 
-    public void InsertNode(int index, Node node)
-        => _nodesList.Insert(index, node);
+    public List<Node>.Enumerator GetEnumerator()
+    {
+        return _nodesList.GetEnumerator();
+    }
+
+    IEnumerator<Node> IEnumerable<Node>.GetEnumerator()
+    {
+        return _nodesList.GetEnumerator();
+    }
 
     System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
-        => GetEnumerator();
+    {
+        return GetEnumerator();
+    }
 
     /// <summary>
     /// Returns all nodes of a given TNode type using depth-first, pre-order method.
@@ -58,6 +67,8 @@ internal sealed class Nodes : IEnumerable<Node>
         }
     }
 
+    #endregion
+
     /// <summary>
     /// This function is responsible for building the TreeNode structure that matches this Nodes's
     /// structure, recursively. To avoid needlessly recreating TreeNodes, it recycles existing ones
@@ -76,25 +87,26 @@ internal sealed class Nodes : IEnumerable<Node>
 
         foreach (Node node in this)
         {
-            TreeNode treeNode;
-
             if (oldNodeIdx < treeViewNode.Nodes.Count)
             {
-                treeNode = treeViewNode.Nodes[oldNodeIdx];
+                TreeNode treeNode = treeViewNode.Nodes[oldNodeIdx];
                 Node oldNode = Node.GetNode(treeNode);
 
                 if (!oldNode.Equals(node) && !prevNodes.Contains(node))
                 {
-                    treeNode = treeViewNode.Nodes.Insert(oldNodeIdx, string.Empty);
+                    treeViewNode.Nodes.Insert(oldNodeIdx, CreateTreeNode(node));
+                }
+                else
+                {
+                    node.TreeViewNode = treeNode;
+                    node.Nodes.FillTreeViewNode(treeNode);
                 }
             }
             else
             {
-                treeNode = treeViewNode.Nodes.Add(string.Empty);
+                treeViewNode.Nodes.Add(CreateTreeNode(node));
             }
 
-            node.TreeViewNode = treeNode;
-            node.Nodes.FillTreeViewNode(treeNode);
             oldNodeIdx++;
         }
 
@@ -102,9 +114,25 @@ internal sealed class Nodes : IEnumerable<Node>
         {
             treeViewNode.Nodes.RemoveAt(oldNodeIdx);
         }
+
+        return;
+
+        static TreeNode CreateTreeNode(Node node)
+        {
+            // Build the whole new subtree before it is attached to the tree view. As soon as a TreeNode belongs to
+            // a TreeView with a window handle, adding it, setting its text, image or colour is each a message to the
+            // native control (and an invalidation), which is very slow for thousands of refs. A detached TreeNode
+            // only stores the values, and adding the finished subtree sends a single insert per node.
+            TreeNode treeNode = new(string.Empty);
+            node.TreeViewNode = treeNode;
+            node.Nodes.FillTreeViewNode(treeNode);
+
+            return treeNode;
+        }
     }
 
-    public int Count => _nodesList.Count;
-
-    public Node? LastNode => _nodesList.Count > 0 ? _nodesList[^1] : null;
+    public void InsertNode(int index, Node node)
+    {
+        _nodesList.Insert(index, node);
+    }
 }

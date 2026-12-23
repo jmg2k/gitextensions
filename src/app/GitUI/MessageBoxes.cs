@@ -1,5 +1,6 @@
 ﻿using GitCommands;
 using GitCommands.Config;
+using GitCommands.Settings;
 using GitExtensions.Extensibility.Git;
 using GitExtensions.Extensibility.Translations;
 using ResourceManager;
@@ -59,9 +60,7 @@ public class MessageBoxes : Translate
         Translator.Translate(this, AppSettings.CurrentTranslation);
     }
 
-    private static MessageBoxes? instance;
-
-    private static MessageBoxes Instance => instance ??= new();
+    private static MessageBoxes Instance => field ??= new();
 
     public static void RevisionFilteredInGrid(IWin32Window? owner, ObjectId objectId)
         => ShowError(owner, string.Format(Instance._cannotFindRevisionFilter.Text, objectId.ToShortString()), Instance._cannotFindRevisionCaption.Text);
@@ -106,7 +105,67 @@ public class MessageBoxes : Translate
         => Confirm(owner, Instance._serverHostkeyNotCachedText.Text, "SSH");
 
     public static bool ConfirmResolveMergeConflicts(IWin32Window? owner)
-        => Confirm(owner, Instance._unresolvedMergeConflicts.Text, Instance._unresolvedMergeConflictsCaption.Text);
+        => ConfirmSuppressible(owner, Instance._unresolvedMergeConflicts.Text, Instance._unresolvedMergeConflictsCaption.Text, AppSettings.DontConfirmResolveConflicts);
+
+    /// <summary>
+    ///  Shows a suppressible Yes/No confirmation with a "Don't show again" verification checkbox.
+    /// </summary>
+    /// <remarks>
+    ///  <para>
+    ///   Returns <see langword="true"/> immediately without prompting when <paramref name="dontConfirm"/> is already set,
+    ///   so the suppress guard lives here rather than being duplicated at every call site.
+    ///   When the user ticks the checkbox, <paramref name="dontConfirm"/> is persisted.
+    ///  </para>
+    /// </remarks>
+    /// <param name="owner">The window that owns and is blocked by the confirmation.</param>
+    /// <param name="text">The message body.</param>
+    /// <param name="caption">The dialog caption.</param>
+    /// <param name="dontConfirm">The setting that suppresses this confirmation.</param>
+    /// <param name="heading">An optional heading shown above the message body.</param>
+    /// <param name="icon">The icon to display; defaults to <see cref="TaskDialogIcon.Information"/>.</param>
+    /// <param name="footnote">An optional footnote shown at the bottom of the dialog.</param>
+    /// <param name="defaultNo">When <see langword="true"/>, the "No" button is the default.</param>
+    /// <returns><see langword="true"/> when the user confirms (or the confirmation is suppressed); otherwise <see langword="false"/>.</returns>
+    public static bool ConfirmSuppressible(IWin32Window? owner, string text, string caption, ISetting<bool> dontConfirm, string? heading = null, TaskDialogIcon? icon = null, string? footnote = null, bool defaultNo = false)
+    {
+        if (dontConfirm.Value)
+        {
+            return true;
+        }
+
+        TaskDialogPage page = new()
+        {
+            Text = text,
+            Heading = heading,
+            Caption = caption,
+            Buttons = { TaskDialogButton.Yes, TaskDialogButton.No },
+            Icon = icon ?? TaskDialogIcon.Information,
+            Verification = new TaskDialogVerificationCheckBox
+            {
+                Text = TranslatedStrings.DontShowAgain
+            },
+            SizeToContent = true
+        };
+
+        if (footnote is not null)
+        {
+            page.Footnote = footnote;
+        }
+
+        if (defaultNo)
+        {
+            page.DefaultButton = TaskDialogButton.No;
+        }
+
+        bool confirmed = TaskDialog.ShowDialog(owner?.Handle ?? IntPtr.Zero, page) == TaskDialogButton.Yes;
+
+        if (page.Verification.Checked)
+        {
+            dontConfirm.Value = true;
+        }
+
+        return confirmed;
+    }
 
     public static bool ConfirmUpdateSubmodules(IWin32Window? owner)
     {
@@ -127,15 +186,15 @@ public class MessageBoxes : Translate
         bool result = TaskDialog.ShowDialog(owner?.Handle ?? IntPtr.Zero, page) == TaskDialogButton.Yes;
         if (page.Verification.Checked)
         {
-            AppSettings.DontConfirmUpdateSubmodulesOnCheckout = result;
-            AppSettings.UpdateSubmodulesOnCheckout = result;
+            AppSettings.DontConfirmUpdateSubmodulesOnCheckout.Value = result;
+            AppSettings.UpdateSubmodulesOnCheckout.Value = result;
         }
 
         return result;
     }
 
     public static bool ConfirmBranchCheckout(IWin32Window? owner, string branchName)
-        => !AppSettings.ConfirmBranchCheckout.Value || Confirm(owner, string.Format(Instance._confirmBranchCheckout.Text, branchName), Instance._confirmBranchCheckoutCaption.Text);
+        => !AppSettings.ConfirmBranchCheckout || Confirm(owner, string.Format(Instance._confirmBranchCheckout.Text, branchName), Instance._confirmBranchCheckoutCaption.Text);
 
     public static bool ConfirmRetryOpenVisualStudio(IWin32Window? owner = null)
         => Confirm(owner, Instance._retryOpenVisualStudio.Text, Instance._retry.Text);
@@ -146,9 +205,41 @@ public class MessageBoxes : Translate
     public static void ShowError(IWin32Window? owner, string text, string? caption = null)
         => Show(owner, text, caption ?? TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
 
-    private static bool Confirm(IWin32Window? owner, string text, string caption)
-        => Show(owner, text, caption, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+    public static bool Confirm(IWin32Window? owner, string text, string caption, MessageBoxIcon icon = MessageBoxIcon.Question, MessageBoxDefaultButton defaultButton = MessageBoxDefaultButton.Button1)
+        => Show(owner, text, caption, MessageBoxButtons.YesNo, icon, defaultButton) == DialogResult.Yes;
 
-    private static DialogResult Show(IWin32Window? owner, string text, string caption, MessageBoxButtons buttons, MessageBoxIcon icon)
-        => MessageBox.Show(owner ?? Form.ActiveForm, text, caption, buttons, icon);
+    /// <summary>
+    ///  Shows a message box with the specified parameters.
+    /// </summary>
+    /// <returns>The <see cref="DialogResult"/> selected by the user.</returns>
+    public static DialogResult Show(IWin32Window? owner, string text, string caption, MessageBoxButtons buttons, MessageBoxIcon icon, MessageBoxDefaultButton defaultButton = MessageBoxDefaultButton.Button1)
+        => GitExtensions.Extensibility.MessageBoxes.Show(owner, text, caption, buttons, icon, defaultButton);
+
+    /// <summary>
+    ///  Shows a message box without specifying an icon.
+    /// </summary>
+    /// <returns>The <see cref="DialogResult"/> selected by the user.</returns>
+    public static DialogResult Show(IWin32Window? owner, string text, string caption, MessageBoxButtons buttons)
+        => GitExtensions.Extensibility.MessageBoxes.Show(owner, text, caption, buttons);
+
+    /// <summary>
+    ///  Shows a message box without an explicit owner window.
+    /// </summary>
+    /// <returns>The <see cref="DialogResult"/> selected by the user.</returns>
+    public static DialogResult Show(string text, string caption, MessageBoxButtons buttons, MessageBoxIcon icon, MessageBoxDefaultButton defaultButton)
+        => GitExtensions.Extensibility.MessageBoxes.Show(text, caption, buttons, icon, defaultButton);
+
+    /// <summary>
+    ///  Shows a message box without an explicit owner window.
+    /// </summary>
+    /// <returns>The <see cref="DialogResult"/> selected by the user.</returns>
+    public static DialogResult Show(string text, string caption, MessageBoxButtons buttons, MessageBoxIcon icon)
+        => GitExtensions.Extensibility.MessageBoxes.Show(text, caption, buttons, icon);
+
+    /// <summary>
+    ///  Shows a message box without an explicit owner window or icon.
+    /// </summary>
+    /// <returns>The <see cref="DialogResult"/> selected by the user.</returns>
+    public static DialogResult Show(string text, string caption, MessageBoxButtons buttons)
+        => GitExtensions.Extensibility.MessageBoxes.Show(text, caption, buttons);
 }

@@ -15,11 +15,18 @@ public sealed class TestAppSettingsAttribute : Attribute, ITestAction
     {
         _semaphore.WaitOne();
 
+        // A test host may run under the shared dotnet runtime rather than a native testhost.exe apphost (e.g. on the
+        // arm64 CI runner, which has no native testhost.exe). In that case Application.ExecutablePath — and therefore
+        // AppSettings.GetGitExtensionsDirectory() — points at the dotnet install directory instead of the test output,
+        // so app-relative content such as the Themes folder cannot be found and theme loading throws (and, worse, pops
+        // a modal error dialog that hangs the headless run). Pin the path to the test's own directory so it resolves.
+        AppSettings.GetTestAccessor().ApplicationExecutablePath = Path.Combine(AppContext.BaseDirectory, "GitExtensions.exe");
+
         File.Delete(AppSettings.SettingsContainer.SettingsCache.SettingsFilePath);
         AppSettings.SettingsContainer.SettingsCache.Load();
 
-        AppSettings.CheckForUpdates = false;
-        AppSettings.ShowAvailableDiffTools = false;
+        AppSettings.CheckForUpdates.Value = false;
+        AppSettings.ShowAvailableDiffTools.Value = false;
 
         // Create the settings file so that the SettingsCache does not think it should reload the file again and again
         AppSettings.SettingsContainer.SettingsCache.Save();

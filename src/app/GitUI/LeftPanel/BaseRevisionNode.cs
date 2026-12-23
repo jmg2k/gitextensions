@@ -24,7 +24,7 @@ internal abstract class BaseRevisionNode : Node
         if (nameIndex == -1)
         {
             Name = fullPath;
-            ParentPath = null;
+            ParentPath = null!;
         }
         else
         {
@@ -50,19 +50,19 @@ internal abstract class BaseRevisionNode : Node
     /// <summary>
     /// ObjectId for nodes with a revision.
     /// </summary>
-    public ObjectId? ObjectId { get; init; }
+    public ObjectId ObjectId { get; init; }
 
     public override void ApplyStyle()
     {
         base.ApplyStyle();
 
-        TreeViewNode.ForeColor = Visible && TreeViewNode.TreeView is not null ? TreeViewNode.TreeView.ForeColor : _invisibleForeColor;
+        TreeViewNode.ForeColor = Visible && OwnerTreeView is { } treeView ? treeView.ForeColor : _invisibleForeColor;
         TreeViewNode.ImageKey = TreeViewNode.SelectedImageKey = Visible ? null : nameof(Images.EyeClosed);
     }
 
     public override int GetHashCode() => FullPath.GetHashCode();
 
-    public override bool Equals(object obj)
+    public override bool Equals(object? obj)
     {
         return obj is BaseRevisionNode other
             && (ReferenceEquals(other, this) || string.Equals(FullPath, other.FullPath));
@@ -88,7 +88,7 @@ internal abstract class BaseRevisionNode : Node
 
         BaseRevisionNode? result;
 
-        if (pathToNode.TryGetValue(ParentPath, out BaseRevisionNode parent))
+        if (pathToNode.TryGetValue(ParentPath, out BaseRevisionNode? parent))
         {
             result = null;
         }
@@ -111,15 +111,9 @@ internal abstract class BaseRevisionNode : Node
 
     protected virtual void SelectRevision()
     {
-        if (ObjectId is null)
+        if (!ObjectId.IsZero)
         {
-            return;
+            GoToRevision(ObjectId.ToString());
         }
-
-        TreeViewNode.TreeView?.BeginInvoke(() =>
-        {
-            UICommands.BrowseRepo?.GoToRef(ObjectId.ToString(), showNoRevisionMsg: true, toggleSelection: Control.ModifierKeys.HasFlag(Keys.Control));
-            TreeViewNode.TreeView?.Focus();
-        });
     }
 }

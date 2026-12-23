@@ -15,7 +15,7 @@ public partial class DiffLineNumAnalyzer
     public static DiffLinesInfo Analyze(string text, IReadOnlyList<TextMarker> allTextMarkers, bool isCombinedDiff, bool isGitWordDiff = false)
     {
         DiffLinesInfo ret = new();
-        bool reverseGitColoring = AppSettings.ReverseGitColoring.Value;
+        bool reverseGitColoring = AppSettings.ReverseGitColoring;
         int lineNumInDiff = 0;
         int leftLineNum = DiffLineInfo.NotApplicableLineNum;
         int rightLineNum = DiffLineInfo.NotApplicableLineNum;
@@ -54,8 +54,8 @@ public partial class DiffLineNumAnalyzer
                 };
 
                 Match lineNumbers = DiffRegex.Match(line);
-                leftLineNum = int.Parse(lineNumbers.Groups["leftStart"].Value);
-                rightLineNum = int.Parse(lineNumbers.Groups["rightStart"].Value);
+                leftLineNum = int.Parse(lineNumbers.Groups["leftStart"].ValueSpan);
+                rightLineNum = int.Parse(lineNumbers.Groups["rightStart"].ValueSpan);
 
                 ret.Add(meta);
                 isHeaderLineLocated = true;

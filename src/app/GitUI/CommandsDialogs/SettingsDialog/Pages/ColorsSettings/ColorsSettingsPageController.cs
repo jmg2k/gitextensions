@@ -4,7 +4,7 @@ using GitUI.Theming;
 
 namespace GitUI.CommandsDialogs.SettingsDialog.Pages;
 
-internal class ColorsSettingsPageController
+internal sealed class ColorsSettingsPageController
 {
     private readonly IColorsSettingsPage _page;
     private readonly IThemeRepository _themeRepository;
@@ -49,7 +49,7 @@ internal class ColorsSettingsPageController
         if (_page.SelectedThemeId != ThemeId.WindowsAppColorModeId && _page.SelectedThemeId != ThemeId.DefaultLight)
         {
             // set only if UseSystemVisualStyle is not overridden
-            AppSettings.UseSystemVisualStyle = _page.UseSystemVisualStyle;
+            AppSettings.UseSystemVisualStyle.Value = _page.UseSystemVisualStyle;
         }
     }
 

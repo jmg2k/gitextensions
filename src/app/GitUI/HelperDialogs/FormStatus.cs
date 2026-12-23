@@ -1,8 +1,9 @@
 ﻿using System.Diagnostics;
 using GitCommands;
-using GitExtensions.Extensibility;
 using GitExtensions.Extensibility.Git;
 using GitExtUtils;
+using GitUI.ConsoleEmulation;
+using GitUI.ConsoleEmulation.PlainText;
 using GitUI.Models;
 using GitUI.Properties;
 using GitUI.UserControls;
@@ -18,15 +19,16 @@ public partial class FormStatus : GitExtensionsDialog
     private protected Action<FormStatus>? ProcessCallback;
     private protected Action<FormStatus>? AbortCallback;
 
-    public FormStatus(IGitUICommands commands, ConsoleOutputControl? consoleOutput, bool useDialogSettings)
+    public FormStatus(IGitUICommands commands, IConsoleEmulatorsRegistry consoleEmulatorsRegistry, bool useDialogSettings)
         : base(commands, enablePositionRestore: true)
     {
         ArgumentNullException.ThrowIfNull(commands);
 
         _useDialogSettings = useDialogSettings;
 
-        ConsoleOutput = consoleOutput ?? ConsoleOutputControl.CreateInstance();
-        ConsoleOutput.Terminated += (s, e) =>
+        ConsoleCommandRunner = consoleEmulatorsRegistry.CreateCommandController();
+
+        ConsoleCommandRunner.ConsoleHostTerminated += (s, e) =>
         {
             // This means the control is not visible anymore, no use in keeping.
             // Expected scenario: user hits ESC in the prompt after the git process exits
@@ -37,10 +39,10 @@ public partial class FormStatus : GitExtensionsDialog
 
         SetIcon(Images.StatusBadgeWaiting);
 
-        pnlOutput.Controls.Add(ConsoleOutput);
-        ConsoleOutput.Dock = DockStyle.Fill;
+        pnlOutput.Controls.Add(ConsoleCommandRunner.Control);
+        ConsoleCommandRunner.Control.Dock = DockStyle.Fill;
 
-        ShowPassword.Checked = AppSettings.ShowProcessDialogPasswordInput.Value;
+        ShowPassword.Checked = AppSettings.ShowProcessDialogPasswordInput;
 
         if (_useDialogSettings)
         {
@@ -87,7 +89,7 @@ public partial class FormStatus : GitExtensionsDialog
         }
     }
 
-    private protected ConsoleOutputControl ConsoleOutput { get; }
+    private protected IConsoleCommandRunner ConsoleCommandRunner { get; }
 
     /// <summary>
     /// Gets the logged output text. Note that this is a separate string from what you see in the console output control.
@@ -113,13 +115,13 @@ public partial class FormStatus : GitExtensionsDialog
 
     public static void ShowErrorDialog(IWin32Window owner, IGitUICommands commands, string text, params string[] output)
     {
-        using FormStatus form = new(commands, consoleOutput: new EditboxBasedConsoleOutputControl(), useDialogSettings: true);
-        form.Text = text;
+        using FormStatus form = new(commands, consoleEmulatorsRegistry: PlainTextConsoleEmulatorsRegistry.Instance, useDialogSettings: true);
         if (output?.Length > 0)
         {
+            IPlainTextConsoleCommandRunner commandRunner = (IPlainTextConsoleCommandRunner)form.ConsoleCommandRunner;
             foreach (string line in output)
             {
-                form.AppendMessage(line);
+                commandRunner.WriteOutputText(line);
             }
         }
 
@@ -132,7 +134,7 @@ public partial class FormStatus : GitExtensionsDialog
         form.StartPosition = FormStartPosition.CenterParent;
 
         // We know that an operation (whatever it may have been) has failed, so set the error state.
-        form.Done(isSuccess: false);
+        form.Done(isSuccess: false, text);
 
         form.ShowDialog(owner);
     }
@@ -155,27 +157,7 @@ public partial class FormStatus : GitExtensionsDialog
         }
     }
 
-    /// <summary>
-    /// Adds a message to the console display control ONLY, <see cref="GetOutputString" /> will not list it.
-    /// </summary>
-    private protected void AppendMessage(string text)
-    {
-        ConsoleOutput.AppendMessageFreeThreaded(text);
-
-        if (!text.EndsWith(Delimiters.LineFeed))
-        {
-            this.InvokeAndForget(() =>
-            {
-                if (ShowPassword.CheckState == CheckState.Unchecked)
-                {
-                    ShowPassword.CheckState = CheckState.Indeterminate;
-                    PasswordInput.Focus();
-                }
-            });
-        }
-    }
-
-    private protected void Done(bool isSuccess)
+    private protected void Done(bool isSuccess, string? text = null)
     {
         try
         {
@@ -183,7 +165,7 @@ public partial class FormStatus : GitExtensionsDialog
 
             try
             {
-                RunProcessInfo runProcessInfo = new(ProcessString, ProcessArguments, GetOutputString(), DateTime.Now);
+                RunProcessInfo runProcessInfo = new(ProcessString!, ProcessArguments!, GetOutputString(), DateTime.Now);
                 UICommands.GetRequiredService<IOutputHistoryRecorder>().RecordHistory(runProcessInfo);
             }
             catch (Exception exception)
@@ -191,7 +173,6 @@ public partial class FormStatus : GitExtensionsDialog
                 Trace.WriteLine(exception);
             }
 
-            AppendMessage("Done");
             ShowPassword.Visible = false;
             PasswordInput.Visible = false;
             ProgressBar.Visible = false;
@@ -207,7 +188,10 @@ public partial class FormStatus : GitExtensionsDialog
             if (isSuccess && (_useDialogSettings && AppSettings.CloseProcessDialog))
             {
                 Close();
+                return;
             }
+
+            Text = text ?? (isSuccess ? TranslatedStrings.Done : TranslatedStrings.Error);
         }
         catch (ConEmu.WinForms.GuiMacroExecutor.GuiMacroException guiMacroException)
         {
@@ -219,7 +203,7 @@ public partial class FormStatus : GitExtensionsDialog
     private protected void Reset()
     {
         SetIcon(Images.StatusBadgeWaiting);
-        ConsoleOutput.Reset();
+        ConsoleCommandRunner.ResetConsole();
         OutputLog.Clear();
         ShowPassword.Visible = true;
         PasswordInput.Visible = ShowPassword.CheckState != CheckState.Unchecked;
@@ -230,7 +214,7 @@ public partial class FormStatus : GitExtensionsDialog
 
     private void SetIcon(Bitmap image)
     {
-        Icon oldIcon = Icon;
+        Icon? oldIcon = Icon;
         Icon = image.ToIcon();
         oldIcon?.Dispose();
     }
@@ -248,11 +232,7 @@ public partial class FormStatus : GitExtensionsDialog
             TaskbarProgress.SetProgress(TaskbarProgressBarState.Normal, progressValue, 100);
         }
 
-        // Show last progress message in the title, unless it's showing in the control body already
-        if (!ConsoleOutput.IsDisplayingFullProcessOutput)
-        {
-            Text = text;
-        }
+        Text = text;
     }
 
     private void Start()
@@ -290,7 +270,7 @@ public partial class FormStatus : GitExtensionsDialog
 
     private void KeepDialogOpen_CheckedChanged(object sender, EventArgs e)
     {
-        AppSettings.CloseProcessDialog = !KeepDialogOpen.Checked;
+        AppSettings.CloseProcessDialog.Value = !KeepDialogOpen.Checked;
 
         // Maintain the invariant: if changing to "don't keep" and conditions are such that the dialog would have closed in dont-keep mode, then close it
         // Not checking for UseDialogSettings because checkbox is only visible with True
@@ -308,7 +288,7 @@ public partial class FormStatus : GitExtensionsDialog
 
     private void PasswordInput_PasswordEntered(object sender, TextEventArgs e)
     {
-        ConsoleOutput.AppendInput($"{e.Text}\n");
+        ConsoleCommandRunner.WriteCommandProcessInput($"{e.Text}\n");
     }
 
     private void Ok_Click(object sender, EventArgs e)

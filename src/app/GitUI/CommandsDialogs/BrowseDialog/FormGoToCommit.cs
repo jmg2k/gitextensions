@@ -43,9 +43,9 @@ public sealed partial class FormGoToCommit : GitModuleForm
     /// <summary>
     /// returns null if revision does not exist (could not be revparsed).
     /// </summary>
-    public ObjectId? ValidateAndGetSelectedRevision()
+    public ObjectId ValidateAndGetSelectedObjectId()
     {
-        return Module.RevParse(_selectedRevision);
+        return Module.RevParse(_selectedRevision!);
     }
 
     private void commitExpression_TextChanged(object sender, EventArgs e)
@@ -101,40 +101,54 @@ public sealed partial class FormGoToCommit : GitModuleForm
 
     private static IReadOnlyList<IGitRef> DataSourceToGitRefs(ComboBox cb)
     {
-        return (IReadOnlyList<IGitRef>)cb.DataSource;
+        return (IReadOnlyList<IGitRef>)cb.DataSource!;
     }
 
     private void comboBoxTags_Enter(object sender, EventArgs e)
     {
-        SetSelectedRevisionByFocusedControl();
+        SetSelectedRevisionByFocusedControl(comboBoxTags);
     }
 
     private void comboBoxBranches_Enter(object sender, EventArgs e)
     {
-        SetSelectedRevisionByFocusedControl();
+        SetSelectedRevisionByFocusedControl(comboBoxBranches);
     }
 
-    private void SetSelectedRevisionByFocusedControl()
+    /// <summary>
+    ///  Updates <see cref="_selectedRevision"/> from the control which supplies the revision to go to.
+    /// </summary>
+    /// <param name="enteredControl">
+    ///  The control raising <see cref="Control.Enter"/>. Such a control does not report itself as
+    ///  <see cref="Control.Focused"/> yet, so it has to be recognised explicitly; otherwise the focus
+    ///  would be moved away from it below. Pass <see langword="null"/> outside of that event.
+    /// </param>
+    private void SetSelectedRevisionByFocusedControl(Control? enteredControl = null)
     {
-        if (textboxCommitExpression.Focused)
+        if (IsSupplyingRevision(textboxCommitExpression))
         {
             _selectedRevision = textboxCommitExpression.Text.Trim();
         }
-        else if (comboBoxTags.Focused)
+        else if (IsSupplyingRevision(comboBoxTags))
         {
             _selectedRevision = _selectedTag is not null ? _selectedTag.Guid : "";
         }
-        else if (comboBoxBranches.Focused)
+        else if (IsSupplyingRevision(comboBoxBranches))
         {
             _selectedRevision = _selectedBranch is not null ? _selectedBranch.Guid : "";
         }
         else
         {
+            // No control supplies a revision, e.g. when the refs have just been loaded into the
+            // combo boxes: offer the commit expression for input.
             textboxCommitExpression.Focus();
         }
+
+        return;
+
+        bool IsSupplyingRevision(Control control) => control.Focused || control == enteredControl;
     }
 
-    private void comboBoxTags_TextChanged(object sender, EventArgs e)
+    private void comboBoxTags_TextChanged(object? sender, EventArgs e)
     {
         if (comboBoxTags.DataSource is null)
         {
@@ -145,7 +159,7 @@ public sealed partial class FormGoToCommit : GitModuleForm
         SetSelectedRevisionByFocusedControl();
     }
 
-    private void comboBoxBranches_TextChanged(object sender, EventArgs e)
+    private void comboBoxBranches_TextChanged(object? sender, EventArgs e)
     {
         if (comboBoxBranches.DataSource is null)
         {
@@ -206,8 +220,8 @@ public sealed partial class FormGoToCommit : GitModuleForm
             return;
         }
 
-        ObjectId guid = Module.RevParse(text);
-        if (guid is not null)
+        ObjectId objectId = Module.RevParse(text);
+        if (!objectId.IsZero)
         {
             textboxCommitExpression.Text = text;
             textboxCommitExpression.SelectAll();

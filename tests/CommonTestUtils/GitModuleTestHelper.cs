@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Text;
 using GitCommands;
 using GitCommands.Config;
@@ -102,12 +102,12 @@ public sealed partial class GitModuleTestHelper : IDisposable
 
         // Ensure config is set to allow file submodules
         string fileEnabled = Module.GetEffectiveSetting(SettingKeyString.AllowFileProtocol);
-        ClassicAssert.That(fileEnabled == "always");
+        fileEnabled.Should().Be("always");
 
         // Even though above is set, adding a file protocol submodule fails unless -c... is used for protocol.file.allow config.
         IEnumerable<GitConfigItem> cfgs = Commands.GetAllowFileConfig();
 
-        ExecutionResult result = Module.GitExecutable.Execute(Commands.AddSubmodule(subModuleHelper.Module.WorkingDir.ToPosixPath(), path, null, true, cfgs));
+        ExecutionResult result = Module.GitExecutable.Execute(Commands.AddSubmodule(subModuleHelper.Module.WorkingDir.ToPosixPath(), path, null!, true, cfgs));
         Debug.WriteLine(result.AllOutput);
 
         Module.GitExecutable.GetOutput(@"commit -am ""Add submodule""");
@@ -192,7 +192,7 @@ public sealed partial class GitModuleTestHelper : IDisposable
             // Note that the intermittent failures mentioned below are likely related too.
             if (Module.GetTestAccessor().EffectiveSettings is not null)
             {
-                if (ThreadHelper.JoinableTaskContext is null)
+                if (!ThreadHelper.HasJoinableTaskContext)
                 {
                     Trace.WriteLine($"{nameof(ThreadHelper)}{nameof(ThreadHelper.JoinableTaskContext)} should not be null if {nameof(Module.EffectiveSettings)} exist! Disposing too late?");
                 }

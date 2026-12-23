@@ -1,11 +1,8 @@
 ﻿using System.Text;
-using FluentAssertions;
 using GitExtensions.Extensibility;
 using GitUI.NBugReports;
 
 namespace GitUITests.NBugReports;
-
-[TestFixture]
 public sealed class UIReporterTests
 {
     private const string RootError = "root error";
@@ -67,6 +64,25 @@ public sealed class UIReporterTests
                 new FileNotFoundException("Assembly not found", fileName: ", version=1.0.0.0"),
                 ", version=1.0.0.0");
 
+            yield return new TestCaseData(
+                new InvalidOperationException("outer", new FileNotFoundException("inner", "System.Data.Common, Version=9.0.0.0")),
+                "System.Data.Common");
+            yield return new TestCaseData(
+                new InvalidOperationException("outer", new Exception("middle", new DllNotFoundException("Unable to load DLL 'vcruntime140.dll'"))),
+                "vcruntime140.dll");
+            yield return new TestCaseData(
+                new FileNotFoundException("outer", "OuterAssembly", new FileNotFoundException("inner", "InnerAssembly")),
+                "InnerAssembly");
+            yield return new TestCaseData(
+                new DllNotFoundException("Unable to load DLL 'outer.dll'", new DllNotFoundException("Unable to load DLL 'inner.dll'")),
+                "inner.dll");
+            yield return new TestCaseData(
+                new FileNotFoundException("outer", "OuterAssembly", new InvalidOperationException("inner")),
+                "unknown");
+            yield return new TestCaseData(
+                new FileNotFoundException("outer", "OuterAssembly", new FileNotFoundException("inner", fileName: null)),
+                "");
+
             // Other exceptions
             yield return new TestCaseData(
                 new Exception("No quotes in this message"),
@@ -95,9 +111,9 @@ public sealed class UIReporterTests
     [TestCase("", false)]
     [TestCase("   ", false)]
     [TestCase(null, false)]
-    public void IsDotNetFrameworkAssembly_should_identify_framework_assemblies(string assemblyName, bool expected)
+    public void IsDotNetFrameworkAssembly_should_identify_framework_assemblies(string? assemblyName, bool expected)
     {
-        bool result = UIReporter.TestAccessor.IsDotNetFrameworkAssembly(assemblyName);
+        bool result = UIReporter.TestAccessor.IsDotNetFrameworkAssembly(assemblyName!);
         result.Should().Be(expected);
     }
 
@@ -111,9 +127,9 @@ public sealed class UIReporterTests
     [TestCase("", false)]
     [TestCase("   ", false)]
     [TestCase(null, false)]
-    public void IsVCRuntimeDll_should_identify_vcruntime_dlls(string dllName, bool expected)
+    public void IsVCRuntimeDll_should_identify_vcruntime_dlls(string? dllName, bool expected)
     {
-        bool result = UIReporter.TestAccessor.IsVCRuntimeDll(dllName);
+        bool result = UIReporter.TestAccessor.IsVCRuntimeDll(dllName!);
         result.Should().Be(expected);
     }
 
@@ -130,6 +146,28 @@ public sealed class UIReporterTests
         page.Buttons.Should().HaveCount(2);
         page.Expander.Should().NotBeNull();
         page.Expander!.Text.Should().Be(exception.Message);
+    }
+
+    [Test]
+    public void CreateFailedToLoadAnAssemblyReport_should_use_inner_framework_assembly_for_heading_and_report_button()
+    {
+        FileNotFoundException exception = new("outer", "CustomLib", new FileNotFoundException("inner", "System.Data.Common"));
+
+        TaskDialogPage page = UIReporter.TestAccessor.CreateFailedToLoadAnAssemblyReport(exception, isTerminating: false);
+
+        page.Heading.Should().Contain("System.Data.Common");
+        page.Buttons.Should().HaveCount(1);
+    }
+
+    [Test]
+    public void CreateFailedToLoadAnAssemblyReport_should_use_inner_custom_dll_for_heading_and_report_button()
+    {
+        DllNotFoundException exception = new("Unable to load DLL 'vcruntime140.dll'", new DllNotFoundException("Unable to load DLL 'custom.dll'"));
+
+        TaskDialogPage page = UIReporter.TestAccessor.CreateFailedToLoadAnAssemblyReport(exception, isTerminating: false);
+
+        page.Heading.Should().Contain("custom.dll");
+        page.Buttons.Should().HaveCount(2);
     }
 
     [Test, TestCaseSource(nameof(FrameworkAssemblyAndVCRuntimeTestCases))]
@@ -200,7 +238,7 @@ public sealed class UIReporterTests
 
         page.Icon.Should().Be(TaskDialogIcon.Error);
         page.Heading.Should().Be(RootError);
-        page.AllowCancel.Should().BeTrue();
+        page.AllowCancel.Should().BeFalse();
         page.Buttons.Should().HaveCount(2);
     }
 

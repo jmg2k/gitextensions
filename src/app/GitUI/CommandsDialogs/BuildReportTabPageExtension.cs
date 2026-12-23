@@ -5,7 +5,6 @@ using GitCommands.Settings;
 using GitExtensions.Extensibility.Git;
 using GitUI.UserControls;
 using GitUIPluginInterfaces;
-using GitUIPluginInterfaces.BuildServerIntegration;
 using Microsoft;
 
 namespace GitUI.CommandsDialogs;
@@ -79,10 +78,16 @@ public class BuildReportTabPageExtension
             }
             else
             {
-                if (_buildReportTabPage is not null && _buildReportWebBrowser is not null && _tabControl.Controls.Contains(_buildReportTabPage))
+                if (_buildReportTabPage is not null && _tabControl.Controls.Contains(_buildReportTabPage))
                 {
-                    _buildReportWebBrowser.Stop();
-                    _buildReportWebBrowser.Document.Write(string.Empty);
+                    if (_buildReportWebBrowser is not null)
+                    {
+                        _buildReportWebBrowser.Stop();
+
+                        // The document is null until a navigation has completed
+                        _buildReportWebBrowser.Document?.Write(string.Empty);
+                    }
+
                     _tabControl.Controls.Remove(_buildReportTabPage);
                 }
             }
@@ -95,19 +100,24 @@ public class BuildReportTabPageExtension
 
     private void LoadReportContent(GitRevision revision, bool isFavIconMissing)
     {
+        // A report which is only linked is not loaded, so there is neither content nor a favicon to fetch
+        if (revision.BuildStatus is not { ShowInBuildReportTab: true, Url: string url })
+        {
+            return;
+        }
+
         Validates.NotNull(_buildReportWebBrowser);
 
         try
         {
-            if (revision.BuildStatus?.ShowInBuildReportTab == true)
-            {
-                _buildReportWebBrowser.Navigate(revision.BuildStatus.Url);
-            }
-
             if (isFavIconMissing)
             {
+                // The handler unsubscribes itself on the first navigation, so subscribe at most once until then
+                _buildReportWebBrowser.Navigated -= BuildReportWebBrowserOnNavigated;
                 _buildReportWebBrowser.Navigated += BuildReportWebBrowserOnNavigated;
             }
+
+            _buildReportWebBrowser.Navigate(url);
         }
         catch
         {
@@ -122,8 +132,9 @@ public class BuildReportTabPageExtension
         if (revision.BuildStatus?.ShowInBuildReportTab == true)
         {
             _url = null;
-            Control = _buildReportWebBrowser;
-            _buildReportTabPage.Controls.Add(_buildReportWebBrowser);
+            WebBrowserControl webBrowser = GetOrCreateWebBrowser();
+            Control = webBrowser;
+            _buildReportTabPage.Controls.Add(webBrowser);
         }
         else
         {
@@ -143,7 +154,7 @@ public class BuildReportTabPageExtension
         _selectedGitRevision?.PropertyChanged += RevisionPropertyChanged;
     }
 
-    private void RevisionPropertyChanged(object sender, PropertyChangedEventArgs e)
+    private void RevisionPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(GitRevision.BuildStatus))
         {
@@ -161,35 +172,38 @@ public class BuildReportTabPageExtension
             Text = _caption,
             UseVisualStyleBackColor = true
         };
+    }
 
-        _buildReportWebBrowser = new WebBrowserControl
+    // Created on demand only: the embedded Internet Explorer loads mshtml.dll, whose hidden window
+    // can block the UI thread (e.g. with a security agent hooking PeekMessage), and several build servers
+    // (GitHub Actions, GitLab, Azure DevOps) only show a link to their report.
+    private WebBrowserControl GetOrCreateWebBrowser()
+        => _buildReportWebBrowser ??= new WebBrowserControl
         {
             Dock = DockStyle.Fill
         };
-    }
 
-    private void BuildReportWebBrowserOnNavigated(object sender,
-                                                  WebBrowserNavigatedEventArgs webBrowserNavigatedEventArgs)
+    private void BuildReportWebBrowserOnNavigated(object? sender, WebBrowserNavigatedEventArgs webBrowserNavigatedEventArgs)
     {
         Validates.NotNull(_buildReportWebBrowser);
         Validates.NotNull(_buildReportTabPage);
 
         _buildReportWebBrowser.Navigated -= BuildReportWebBrowserOnNavigated;
 
-        string favIconUrl = DetermineFavIconUrl(_buildReportWebBrowser.Document);
+        string? favIconUrl = DetermineFavIconUrl(_buildReportWebBrowser.Document!);
 
         if (favIconUrl is not null)
         {
             ThreadHelper.FileAndForget(async () =>
                 {
-                    using Stream imageStream = await DownloadRemoteImageFileAsync(favIconUrl);
+                    using Stream? imageStream = await DownloadRemoteImageFileAsync(favIconUrl);
                     if (imageStream is not null)
                     {
                         await _tabControl.SwitchToMainThreadAsync();
 
                         Image favIconImage = Image.FromStream(imageStream)
                                                 .GetThumbnailImage(16, 16, null, IntPtr.Zero);
-                        ImageList.ImageCollection imageCollection = _tabControl.ImageList.Images;
+                        ImageList.ImageCollection imageCollection = _tabControl.ImageList!.Images;
                         int imageIndex = _buildReportTabPage.ImageIndex;
 
                         if (imageIndex < 0)
@@ -210,8 +224,7 @@ public class BuildReportTabPageExtension
 
     private bool IsBuildResultPageEnabled()
     {
-        IBuildServerSettings buildServerSettings = GetModule().GetEffectiveSettings().GetBuildServerSettings();
-        return buildServerSettings.ShowBuildResultPageOrDefault;
+        return BuildServerSettings.ShowBuildResultPage.ValueOrDefault(GetModule().GetEffectiveSettings());
     }
 
     private IGitModule GetModule()
@@ -221,7 +234,7 @@ public class BuildReportTabPageExtension
     {
         HtmlElementCollection links = htmlDocument.GetElementsByTagName("link");
 #pragma warning disable CA1862 // Use the 'StringComparison' method overloads to perform case-insensitive string comparisons
-        HtmlElement favIconLink =
+        HtmlElement? favIconLink =
             links.Cast<HtmlElement>()
                  .SingleOrDefault(x => x.GetAttribute("rel").ToLowerInvariant() == "shortcut icon");
 #pragma warning restore CA1862 // Use the 'StringComparison' method overloads to perform case-insensitive string comparisons
@@ -276,5 +289,14 @@ public class BuildReportTabPageExtension
             webRequest.BeginGetResponse,
             ar => (HttpWebResponse)webRequest.EndGetResponse(ar),
             null);
+    }
+
+    internal TestAccessor GetTestAccessor() => new(this);
+
+    internal readonly struct TestAccessor(BuildReportTabPageExtension extension)
+    {
+        public TabPage? BuildReportTabPage => extension._buildReportTabPage;
+
+        public WebBrowser? BuildReportWebBrowser => extension._buildReportWebBrowser;
     }
 }

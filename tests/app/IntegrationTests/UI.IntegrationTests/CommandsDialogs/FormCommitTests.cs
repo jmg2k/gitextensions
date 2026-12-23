@@ -1,7 +1,6 @@
 ﻿using System.Collections;
 using System.ComponentModel.Design;
 using CommonTestUtils;
-using FluentAssertions;
 using GitCommands;
 using GitExtensions.Extensibility.Git;
 using GitExtUtils;
@@ -11,6 +10,7 @@ using GitUI.CommandsDialogs;
 using GitUI.Editor;
 using GitUI.ScriptsEngine;
 using GitUI.UserControls;
+using GitUIPluginInterfaces;
 using ICSharpCode.TextEditor;
 using NSubstitute;
 
@@ -19,15 +19,26 @@ namespace GitExtensions.UITests.CommandsDialogs;
 [Apartment(ApartmentState.STA)]
 public class FormCommitTests
 {
+    private const string _firstChangeMessage = "first change";
+
+    private const string _secondChangeMessage = "second change";
+
+    private const string _line2ChangeMessage = "line2\n";
+
+    private const string _line18nMessage = "line18\n";
+
+    private const string _commitTxtMessage = "commit.txt";
+    private const string _resetTxtMessage = "reset.txt";
+
     // Created once for the fixture
-    private ReferenceRepository _referenceRepository;
+    private ReferenceRepository _referenceRepository = null!;
 
     // Track the original setting value
     private bool _provideAutocompletion;
     private bool _showAvailableDiffTools;
 
     // Created once for each test
-    private GitUICommands _commands;
+    private GitUICommands _commands = null!;
 
     [SetUp]
     public void SetUp()
@@ -58,15 +69,15 @@ public class FormCommitTests
         _showAvailableDiffTools = AppSettings.ShowAvailableDiffTools;
 
         // ...and stop loading auto completion and custom diff tools
-        AppSettings.ProvideAutocompletion = false;
-        AppSettings.ShowAvailableDiffTools = false;
+        AppSettings.ProvideAutocompletion.Value = false;
+        AppSettings.ShowAvailableDiffTools.Value = false;
     }
 
     [OneTimeTearDown]
     public void OneTimeTearDown()
     {
-        AppSettings.ProvideAutocompletion = _provideAutocompletion;
-        AppSettings.ShowAvailableDiffTools = _showAvailableDiffTools;
+        AppSettings.ProvideAutocompletion.Value = _provideAutocompletion;
+        AppSettings.ShowAvailableDiffTools.Value = _showAvailableDiffTools;
     }
 
     [Test]
@@ -79,7 +90,7 @@ public class FormCommitTests
             await Task.Delay(1000);
             await AsyncTestHelper.JoinPendingOperationsAsync(AsyncTestHelper.UnexpectedTimeout);
 
-            ClassicAssert.AreEqual("Committer author <author@mail.com>", commitAuthorStatus.Text);
+            commitAuthorStatus.Text.Should().Be("Committer author <author@mail.com>");
         });
     }
 
@@ -92,7 +103,7 @@ public class FormCommitTests
 
             await AsyncTestHelper.JoinPendingOperationsAsync(AsyncTestHelper.UnexpectedTimeout);
 
-            ClassicAssert.AreEqual("Committer author <author@mail.com>", commitAuthorStatus.Text);
+            commitAuthorStatus.Text.Should().Be("Committer author <author@mail.com>");
 
             using (Form tempForm = new())
             {
@@ -109,7 +120,7 @@ public class FormCommitTests
 
             await AsyncTestHelper.JoinPendingOperationsAsync(AsyncTestHelper.UnexpectedTimeout);
 
-            ClassicAssert.AreEqual("Committer author <author@mail.com>", commitAuthorStatus.Text);
+            commitAuthorStatus.Text.Should().Be("Committer author <author@mail.com>");
         });
     }
 
@@ -126,8 +137,8 @@ public class FormCommitTests
             ToolStripStatusLabel currentBranchNameLabelStatus = form.GetTestAccessor().CurrentBranchNameLabelStatus;
             ToolStripStatusLabel remoteNameLabelStatus = form.GetTestAccessor().RemoteNameLabelStatus;
 
-            ClassicAssert.AreEqual($"{branchName} →", currentBranchNameLabelStatus.Text);
-            ClassicAssert.AreEqual("(remote not configured)", remoteNameLabelStatus.Text);
+            currentBranchNameLabelStatus.Text.Should().Be($"{branchName} →");
+            remoteNameLabelStatus.Text.Should().Be("(remote not configured)");
         });
     }
 
@@ -149,8 +160,8 @@ public class FormCommitTests
                 await AsyncTestHelper.JoinPendingOperationsAsync(AsyncTestHelper.UnexpectedTimeout);
             }
 
-            ClassicAssert.AreEqual("(no branch)", currentBranchNameLabelStatus.Text);
-            ClassicAssert.AreEqual(string.Empty, remoteNameLabelStatus.Text);
+            currentBranchNameLabelStatus.Text.Should().Be("(no branch)");
+            remoteNameLabelStatus.Text.Should().Be(string.Empty);
         });
     }
 
@@ -167,8 +178,8 @@ public class FormCommitTests
             ToolStripStatusLabel currentBranchNameLabelStatus = form.GetTestAccessor().CurrentBranchNameLabelStatus;
             ToolStripStatusLabel remoteNameLabelStatus = form.GetTestAccessor().RemoteNameLabelStatus;
 
-            ClassicAssert.AreEqual($"{branchName} →", currentBranchNameLabelStatus.Text);
-            ClassicAssert.AreEqual($"origin/{branchName}", remoteNameLabelStatus.Text);
+            currentBranchNameLabelStatus.Text.Should().Be($"{branchName} →");
+            remoteNameLabelStatus.Text.Should().Be($"origin/{branchName}");
         });
     }
 
@@ -179,13 +190,13 @@ public class FormCommitTests
 
         RunFormTest(form =>
         {
-            ClassicAssert.IsEmpty(form.GetTestAccessor().Message.Text);
+            form.GetTestAccessor().Message.Text.Should().BeEmpty();
             form.GetTestAccessor().Message.Text = generatedCommitMessage;
         });
 
         RunFormTest(form =>
         {
-            ClassicAssert.AreEqual(generatedCommitMessage, form.GetTestAccessor().Message.Text);
+            form.GetTestAccessor().Message.Text.Should().Be(generatedCommitMessage);
         });
     }
 
@@ -199,34 +210,34 @@ public class FormCommitTests
             form =>
             {
                 string prefix = commitKind.ToString().ToLowerInvariant();
-                ClassicAssert.AreEqual($"{prefix}! A commit message", form.GetTestAccessor().Message.Text);
+                form.GetTestAccessor().Message.Text.Should().Be($"{prefix}! A commit message");
                 form.GetTestAccessor().Message.Text = generatedCommitMessage;
             },
             commitKind);
 
         RunFormTest(form =>
         {
-            ClassicAssert.IsEmpty(form.GetTestAccessor().Message.Text);
+            form.GetTestAccessor().Message.Text.Should().BeEmpty();
         });
     }
 
     [Test]
     public void PreserveCommitMessageOnReopenFromAmendCommit()
     {
-        string oldCommitMessage = _referenceRepository.Module.GetRevision().Body;
+        string? oldCommitMessage = _referenceRepository.Module.GetRevision().Body;
         string newCommitMessageWithAmend = $"amend! {oldCommitMessage}\n\nNew commit message";
 
         RunFormTest(
             form =>
             {
-                ClassicAssert.AreEqual($"amend! {oldCommitMessage}\n\n{oldCommitMessage}", form.GetTestAccessor().Message.Text);
+                form.GetTestAccessor().Message.Text.Should().Be($"amend! {oldCommitMessage}\n\n{oldCommitMessage}");
                 form.GetTestAccessor().Message.Text = newCommitMessageWithAmend;
             },
             CommitKind.Amend);
 
         RunFormTest(form =>
         {
-            ClassicAssert.AreEqual(newCommitMessageWithAmend, form.GetTestAccessor().Message.Text);
+            form.GetTestAccessor().Message.Text.Should().Be(newCommitMessageWithAmend);
         });
     }
 
@@ -234,7 +245,7 @@ public class FormCommitTests
     public void SelectMessageFromHistory()
     {
         const string lastCommitMessage = "last commit message";
-        AppSettings.LastCommitMessage = lastCommitMessage;
+        AppSettings.LastCommitMessage.Value = lastCommitMessage;
 
         RunFormTest(form =>
         {
@@ -254,7 +265,7 @@ public class FormCommitTests
     public void Should_handle_well_commit_message_in_commit_message_menu()
     {
         const string lastCommitMessage = "last commit message";
-        AppSettings.LastCommitMessage = lastCommitMessage;
+        AppSettings.LastCommitMessage.Value = lastCommitMessage;
 
         _referenceRepository.CreateCommit("Only first line\n\nof a multi-line commit message\nmust be displayed in the menu");
         _referenceRepository.CreateCommit("Too long commit message that should be shorten because first line of a commit message is only 50 chars long");
@@ -283,7 +294,7 @@ public class FormCommitTests
         {
             await AsyncTestHelper.JoinPendingOperationsAsync(AsyncTestHelper.UnexpectedTimeout);
 
-            ClassicAssert.AreEqual("Stage all", form.GetTestAccessor().StageAllToolItem.ToolTipText);
+            form.GetTestAccessor().StageAllToolItem.ToolTipText.Should().Be("Stage all");
         });
 
         RunFormTest(async form =>
@@ -295,15 +306,15 @@ public class FormCommitTests
             testform.UnstagedList.ClearSelected();
             testform.UnstagedList.SetFilter("file1");
 
-            ClassicAssert.AreEqual("Stage filtered", testform.StageAllToolItem.ToolTipText);
+            testform.StageAllToolItem.ToolTipText.Should().Be("Stage filtered");
 
             testform.StageAllToolItem.PerformClick();
 
             bool fileNotMatchedByFilterIsStillUnstaged = testform.UnstagedList.AllItems.Any(i => i.Item.Name == "file2.txt");
 
-            ClassicAssert.AreEqual(2, testform.StagedList.AllItemsCount);
-            ClassicAssert.AreEqual(1, testform.UnstagedList.AllItemsCount);
-            ClassicAssert.IsTrue(fileNotMatchedByFilterIsStillUnstaged);
+            testform.StagedList.AllItemsCount.Should().Be(2);
+            testform.UnstagedList.AllItemsCount.Should().Be(1);
+            fileNotMatchedByFilterIsStillUnstaged.Should().BeTrue();
         });
     }
 
@@ -320,7 +331,7 @@ public class FormCommitTests
         {
             await AsyncTestHelper.JoinPendingOperationsAsync(AsyncTestHelper.UnexpectedTimeout);
 
-            ClassicAssert.AreEqual("Unstage all", form.GetTestAccessor().UnstageAllToolItem.ToolTipText);
+            form.GetTestAccessor().UnstageAllToolItem.ToolTipText.Should().Be("Unstage all");
         });
 
         RunFormTest(async form =>
@@ -329,27 +340,27 @@ public class FormCommitTests
 
             FormCommit.TestAccessor testform = form.GetTestAccessor();
 
-            ClassicAssert.AreEqual(0, testform.StagedList.AllItemsCount);
-            ClassicAssert.AreEqual(3, testform.UnstagedList.AllItemsCount);
+            testform.StagedList.AllItemsCount.Should().Be(0);
+            testform.UnstagedList.AllItemsCount.Should().Be(3);
 
             testform.StagedList.SetFilter("");
             testform.StageAllToolItem.PerformClick();
 
-            ClassicAssert.AreEqual(3, testform.StagedList.AllItemsCount);
-            ClassicAssert.AreEqual(0, testform.UnstagedList.AllItemsCount);
+            testform.StagedList.AllItemsCount.Should().Be(3);
+            testform.UnstagedList.AllItemsCount.Should().Be(0);
 
             testform.StagedList.ClearSelected();
             testform.StagedList.SetFilter("file1");
 
-            ClassicAssert.AreEqual("Unstage filtered", testform.UnstageAllToolItem.ToolTipText);
+            testform.UnstageAllToolItem.ToolTipText.Should().Be("Unstage filtered");
 
             testform.UnstageAllToolItem.PerformClick();
 
             bool fileNotMatchedByFilterIsStillStaged = testform.StagedList.AllItems.Any(i => i.Item.Name == "file2.txt");
 
-            ClassicAssert.AreEqual(2, testform.UnstagedList.AllItemsCount);
-            ClassicAssert.AreEqual(1, testform.StagedList.AllItemsCount);
-            ClassicAssert.IsTrue(fileNotMatchedByFilterIsStillStaged);
+            testform.UnstagedList.AllItemsCount.Should().Be(2);
+            testform.StagedList.AllItemsCount.Should().Be(1);
+            fileNotMatchedByFilterIsStillStaged.Should().BeTrue();
         });
     }
 
@@ -424,44 +435,44 @@ public class FormCommitTests
             FormCommit.TestAccessor testForm = form.GetTestAccessor();
 
             // check initial state
-            ClassicAssert.False(testForm.Amend.Checked);
-            ClassicAssert.False(testForm.ResetAuthor.Checked);
-            ClassicAssert.False(testForm.ResetAuthor.Visible);
+            testForm.Amend.Checked.Should().BeFalse();
+            testForm.ResetAuthor.Checked.Should().BeFalse();
+            testForm.ResetAuthor.Visible.Should().BeFalse();
 
             testForm.Amend.Checked = true;
 
             // check that reset author checkbox becomes visible when amend is checked
-            ClassicAssert.True(testForm.Amend.Checked);
-            ClassicAssert.True(testForm.ResetAuthor.Visible);
+            testForm.Amend.Checked.Should().BeTrue();
+            testForm.ResetAuthor.Visible.Should().BeTrue();
 
             testForm.ResetAuthor.Checked = true;
 
-            ClassicAssert.True(testForm.Amend.Checked);
+            testForm.Amend.Checked.Should().BeTrue();
 
             testForm.Amend.Checked = false;
 
             // check that reset author checkbox becomes invisible and unchecked when amend is unchecked
-            ClassicAssert.False(testForm.Amend.Checked);
-            ClassicAssert.False(testForm.ResetAuthor.Checked);
-            ClassicAssert.False(testForm.ResetAuthor.Visible);
+            testForm.Amend.Checked.Should().BeFalse();
+            testForm.ResetAuthor.Checked.Should().BeFalse();
+            testForm.ResetAuthor.Visible.Should().BeFalse();
 
             testForm.Amend.Checked = true;
 
             // check that when amend is checked again reset author is still unchecked
-            ClassicAssert.True(testForm.Amend.Checked);
-            ClassicAssert.True(testForm.ResetAuthor.Visible);
-            ClassicAssert.False(testForm.ResetAuthor.Checked);
+            testForm.Amend.Checked.Should().BeTrue();
+            testForm.ResetAuthor.Visible.Should().BeTrue();
+            testForm.ResetAuthor.Checked.Should().BeFalse();
         });
     }
 
     [Test]
     public void ResetSoft()
     {
-        AppSettings.CommitAndPushForcedWhenAmend = true;
-        AppSettings.DontConfirmAmend = true;
-        AppSettings.CloseCommitDialogAfterCommit = false;
-        AppSettings.CloseCommitDialogAfterLastCommit = false;
-        AppSettings.CloseProcessDialog = true;
+        AppSettings.CommitAndPushForcedWhenAmend.Value = true;
+        AppSettings.DontConfirmAmend.Value = true;
+        AppSettings.CloseCommitDialogAfterCommit.Value = false;
+        AppSettings.CloseCommitDialogAfterLastCommit.Value = false;
+        AppSettings.CloseProcessDialog.Value = true;
 
         int defaultBackColor = SystemColors.ButtonFace.ToArgb();
         int forceBackColor = OtherColors.AmendButtonForcedColor.ToArgb();
@@ -469,7 +480,7 @@ public class FormCommitTests
         const string originalCommitMessage = "commit to be amended by reset soft";
         const string amendedCommitMessage = "replacement commit";
 
-        ObjectId? previousCommitId = _commands.Module.RevParse("HEAD");
+        ObjectId previousCommitId = _commands.Module.RevParse("HEAD");
         string originalCommitHash = _referenceRepository.CreateCommit(originalCommitMessage, "original content", "theFile");
 
         RunFormTest(form =>
@@ -556,8 +567,94 @@ public class FormCommitTests
                 // - if the user does not change the geometry, the height will oscillate to a constant value
                 int height1 = bounds1.Height;
                 int height2 = bounds2.Height;
-                ClassicAssert.IsTrue(height1 >= height2 - 1 && height1 <= height2 + 1);
+                (height1 >= height2 - 1 && height1 <= height2 + 1).Should().BeTrue();
             });
+    }
+
+    [Test]
+    public void Lists_must_not_select_an_item_when_a_click_gives_the_focus_back([Values] bool byMouse, [Values] bool staged)
+    {
+        bool expectedHasSelection = !byMouse;
+
+        // Modify tracked files rather than adding new ones, so that the list is filled no matter
+        // how the settings of the dialog are left behind by another test.
+        _referenceRepository.CreateCommit("Add the files to modify", "Test", "file1.txt", "Test", "file2.txt");
+        _referenceRepository.CreateRepoFile("file1.txt", "Changed");
+        _referenceRepository.CreateRepoFile("file2.txt", "Changed");
+
+        RunFormTest(async form =>
+        {
+            FormCommit.TestAccessor ta = form.GetTestAccessor();
+
+            if (staged)
+            {
+                await AsyncTestHelper.JoinPendingOperationsAsync(AsyncTestHelper.UnexpectedTimeout);
+                ta.StageAllToolItem.PerformClick();
+                await AsyncTestHelper.JoinPendingOperationsAsync(AsyncTestHelper.UnexpectedTimeout);
+            }
+
+            FileStatusList list = staged ? ta.StagedList : ta.UnstagedList;
+
+            // The initial status load may not have populated the list yet (seen on CI)
+            UITest.ProcessUntil("loading the changed files", () => list.AllItemsCount > 1, maxMilliseconds: 10_000);
+            list.AllItemsCount.Should().BeGreaterThan(1, "the list must be able to scroll away from its first item");
+
+            // The state a list is left in as soon as the other one has taken the selection over.
+            // Note that this keeps the focused item, which is the one that would be scrolled to.
+            list.ClearSelected();
+            list.HasSelection.Should().BeFalse();
+            list.FocusedItem.Should().NotBeNull();
+
+            if (staged)
+            {
+                ta.RaiseStagedEnter(byMouse);
+            }
+            else
+            {
+                ta.RaiseUnstagedEnter(byMouse);
+            }
+
+            list.HasSelection.Should().Be(expectedHasSelection,
+                "the click which gives the focus back selects the item it hits by itself");
+        });
+    }
+
+    [Test]
+    public void MainSplitter_remembers_distance_of_a_window_larger_than_its_design_time_size()
+    {
+        // The design time width of the dialog, see FormCommit.Designer.cs. The window has to become
+        // wider than this, because a distance stored for a window of the design time size is valid
+        // whenever it is restored, which would make this test pass without telling anything.
+        const int designTimeWidth = 918;
+
+        int distance = 0;
+
+        RunFormTest(form =>
+        {
+            SplitContainer splitter = form.GetTestAccessor().MainSplitter;
+
+            // FormCommit uses AutoScaleMode.Dpi, so the design time width is scaled by the form's
+            // actual DPI, not just its own 96-DPI pixels.
+            int scaledDesignTimeWidth = (int)(designTimeWidth * form.DeviceDpi / 96f);
+
+            form.WindowState = FormWindowState.Maximized;
+            Application.DoEvents();
+            splitter.Width.Should().BeGreaterThan(scaledDesignTimeWidth, "the screen must offer more than the design time size");
+
+            // Leave the left side wide, as reported: only such a distance is out of the range which
+            // is valid while the form still has its design time size.
+            distance = splitter.Width - splitter.Panel2MinSize - 50;
+            splitter.SplitterDistance = distance;
+            splitter.SplitterDistance.Should().Be(distance, "the distance must fit the enlarged window");
+        });
+
+        RunFormTest(form =>
+        {
+            form.GetTestAccessor().MainSplitter.SplitterDistance.Should().Be(distance);
+
+            // Do not leave a maximized window behind for the other tests of the geometry.
+            form.WindowState = FormWindowState.Normal;
+        });
     }
 
     [Test]
@@ -579,8 +676,8 @@ public class FormCommitTests
             testForm.SetMessageState(initialText, initialPosition);
             testForm.IncludeFeatureParentheses = false;
             (string message, int selectionStart) = testForm.PrefixOrReplaceKeyword("feat");
-            ClassicAssert.AreEqual(expectedText, message);
-            ClassicAssert.AreEqual(expectedPosition, selectionStart);
+            message.Should().Be(expectedText);
+            selectionStart.Should().Be(expectedPosition);
         });
     }
 
@@ -595,8 +692,8 @@ public class FormCommitTests
             testForm.SetMessageState(initialText, initialPosition);
             testForm.IncludeFeatureParentheses = true;
             (string message, int selectionStart) = testForm.PrefixOrReplaceKeyword("feat");
-            ClassicAssert.AreEqual(expectedText, message);
-            ClassicAssert.AreEqual(expectedPosition, selectionStart);
+            message.Should().Be(expectedText);
+            selectionStart.Should().Be(expectedPosition);
         });
     }
 
@@ -611,8 +708,8 @@ public class FormCommitTests
             testForm.SetMessageState(initialText, initialPosition);
             testForm.IncludeFeatureParentheses = false;
             (string message, int selectionStart) = testForm.PrefixOrReplaceKeyword("feat");
-            ClassicAssert.AreEqual(expectedText, message);
-            ClassicAssert.AreEqual(expectedPosition, selectionStart);
+            message.Should().Be(expectedText);
+            selectionStart.Should().Be(expectedPosition);
         });
     }
 
@@ -629,8 +726,8 @@ public class FormCommitTests
             testForm.SetMessageState(initialText, initialPosition);
             testForm.IncludeFeatureParentheses = true;
             (string message, int selectionStart) = testForm.PrefixOrReplaceKeyword("feat");
-            ClassicAssert.AreEqual(expectedText, message);
-            ClassicAssert.AreEqual(expectedPosition, selectionStart);
+            message.Should().Be(expectedText);
+            selectionStart.Should().Be(expectedPosition);
         });
     }
 
@@ -740,6 +837,235 @@ public class FormCommitTests
         });
     }
 
+    [Test]
+    public void StageHunk_should_stage_hunk_at_caret_when_selection_spans_hunks()
+    {
+        RunFormTest(form =>
+        {
+            FormCommit.TestAccessor ta = form.GetTestAccessor();
+
+            FileViewer.TestAccessor selectedDiff = ta.SelectedDiff.GetTestAccessor();
+            FileViewerInternal selectedDiffInternal = selectedDiff.FileViewerInternal;
+
+            // Two changes far enough apart to be in separate hunks
+            string contents = string.Concat(Enumerable.Range(1, 20).Select(i => $"line{i}\n"));
+            _referenceRepository.CreateCommit("commit", contents, "hunks.txt");
+            _referenceRepository.CreateRepoFile("hunks.txt", contents.Replace(_line2ChangeMessage, _firstChangeMessage + "\n").Replace(_line18nMessage, _secondChangeMessage + "\n"));
+
+            ta.RescanChanges();
+            AsyncTestHelper.JoinPendingOperations();
+
+            ta.UnstagedList.SelectedGitItem = ta.UnstagedList.AllItems.Single(i => i.Item.Name == "hunks.txt").Item;
+            selectedDiffInternal.Focus();
+            AsyncTestHelper.JoinPendingOperations();
+
+            TextAreaControl textArea = selectedDiffInternal.GetTestAccessor().TextEditor.ActiveTextAreaControl;
+            int firstChangeLine = LineOf("+" + _firstChangeMessage);
+            int secondChangeLine = LineOf("+" + _secondChangeMessage);
+            firstChangeLine.Should().BeLessThan(secondChangeLine);
+
+            // Select from the first hunk down into the second hunk, so the caret ends up in the second hunk
+            textArea.Caret.Position = new TextLocation(1, secondChangeLine);
+            textArea.SelectionManager.SetSelection(new TextLocation(1, firstChangeLine), new TextLocation(1, secondChangeLine));
+
+            selectedDiff.ExecuteCommand(FileViewer.Command.StageHunk).Should().BeTrue();
+            AsyncTestHelper.JoinPendingOperations();
+
+            string stagedDiff = _referenceRepository.Module.GitExecutable.GetOutput("diff --cached -- hunks.txt");
+            stagedDiff.Should().Contain("+" + _secondChangeMessage);
+            stagedDiff.Should().NotContain("+" + _firstChangeMessage);
+
+            int LineOf(string text)
+            {
+                int offset = textArea.Document.TextContent.IndexOf(text, StringComparison.Ordinal);
+                offset.Should().BeGreaterThanOrEqualTo(0);
+                return textArea.Document.GetLineNumberForOffset(offset);
+            }
+        });
+    }
+
+    [Test]
+    public void UnstageHunk_should_unstage_only_the_hunk_at_caret()
+    {
+        RunFormTest(form =>
+        {
+            FormCommit.TestAccessor ta = form.GetTestAccessor();
+
+            FileViewer.TestAccessor selectedDiff = ta.SelectedDiff.GetTestAccessor();
+            FileViewerInternal selectedDiffInternal = selectedDiff.FileViewerInternal;
+
+            // Two staged changes far enough apart to be in separate hunks
+            string contents = string.Concat(Enumerable.Range(1, 20).Select(i => $"line{i}\n"));
+            _referenceRepository.CreateCommit("commit", contents, "unstage.txt");
+            _referenceRepository.CreateRepoFile("unstage.txt", contents.Replace(_line2ChangeMessage, _firstChangeMessage + "\n").Replace(_line18nMessage, _secondChangeMessage + "\n"));
+            _referenceRepository.Module.GitExecutable.GetOutput("add -- unstage.txt");
+
+            ta.RescanChanges();
+            AsyncTestHelper.JoinPendingOperations();
+
+            ta.StagedList.SelectedGitItem = ta.StagedList.AllItems.Single(i => i.Item.Name == "unstage.txt").Item;
+            selectedDiffInternal.Focus();
+            AsyncTestHelper.JoinPendingOperations();
+
+            // Caret in the first hunk, nothing selected
+            TextAreaControl textArea = selectedDiffInternal.GetTestAccessor().TextEditor.ActiveTextAreaControl;
+            int offset = textArea.Document.TextContent.IndexOf("+" + _firstChangeMessage, StringComparison.Ordinal);
+            offset.Should().BeGreaterThanOrEqualTo(0);
+            textArea.SelectionManager.ClearSelection();
+            textArea.Caret.Position = new TextLocation(1, textArea.Document.GetLineNumberForOffset(offset));
+
+            selectedDiff.ExecuteCommand(FileViewer.Command.UnstageHunk).Should().BeTrue();
+            AsyncTestHelper.JoinPendingOperations();
+
+            string stagedDiff = _referenceRepository.Module.GitExecutable.GetOutput("diff --cached -- unstage.txt");
+            stagedDiff.Should().Contain("+" + _secondChangeMessage);
+            stagedDiff.Should().NotContain("+" + _firstChangeMessage);
+
+            string unstagedDiff = _referenceRepository.Module.GitExecutable.GetOutput("diff -- unstage.txt");
+            unstagedDiff.Should().Contain("+" + _firstChangeMessage);
+            unstagedDiff.Should().NotContain("+" + _secondChangeMessage);
+        });
+    }
+
+    [Test]
+    public void StageHunk_should_apply_only_the_hunk_at_caret_from_a_commit()
+    {
+        RunFormTest(async form =>
+        {
+            // A commit with two changes far enough apart to be in separate hunks, then go back to its parent
+            string contents = string.Concat(Enumerable.Range(1, 20).Select(i => $"line{i}\n"));
+            _referenceRepository.CreateCommit("base", contents, _commitTxtMessage);
+            string commitId = _referenceRepository.CreateCommit("changes", contents.Replace(_line2ChangeMessage, _firstChangeMessage + "\n").Replace(_line18nMessage, _secondChangeMessage + "\n"), _commitTxtMessage);
+            _referenceRepository.Module.GitExecutable.GetOutput("reset --hard HEAD~1");
+
+            FileViewer.TestAccessor diff = await ViewCommitDiffWithCaretAtAsync(form, commitId, _commitTxtMessage, "+" + _secondChangeMessage);
+
+            diff.ExecuteCommand(FileViewer.Command.StageHunk).Should().BeTrue();
+            AsyncTestHelper.JoinPendingOperations();
+
+            string stagedDiff = _referenceRepository.Module.GitExecutable.GetOutput("diff --cached -- commit.txt");
+            stagedDiff.Should().Contain("+" + _secondChangeMessage);
+            stagedDiff.Should().NotContain(_firstChangeMessage);
+
+            string fileContents = File.ReadAllText(Path.Combine(_referenceRepository.Module.WorkingDir, _commitTxtMessage)).ReplaceLineEndings("\n");
+            fileContents.Should().Contain(_secondChangeMessage).And.Contain(_line2ChangeMessage).And.NotContain(_firstChangeMessage);
+        });
+    }
+
+    [Test]
+    public void ResetHunk_should_reset_only_the_hunk_at_caret_in_unstaged_changes()
+    {
+        RunFormTest(form =>
+        {
+            FormCommit.TestAccessor ta = form.GetTestAccessor();
+
+            FileViewer.TestAccessor selectedDiff = ta.SelectedDiff.GetTestAccessor();
+            FileViewerInternal selectedDiffInternal = selectedDiff.FileViewerInternal;
+
+            string contents = string.Concat(Enumerable.Range(1, 20).Select(i => $"line{i}\n"));
+            _referenceRepository.CreateCommit("base", contents, _resetTxtMessage);
+            _referenceRepository.CreateRepoFile(_resetTxtMessage, contents.Replace(_line2ChangeMessage, _firstChangeMessage + "\n").Replace(_line18nMessage, _secondChangeMessage + "\n"));
+
+            ta.RescanChanges();
+            AsyncTestHelper.JoinPendingOperations();
+
+            ta.UnstagedList.SelectedGitItem = ta.UnstagedList.AllItems.Single(i => i.Item.Name == _resetTxtMessage).Item;
+            selectedDiffInternal.Focus();
+            AsyncTestHelper.JoinPendingOperations();
+
+            // Caret in the first hunk, nothing selected
+            TextAreaControl textArea = selectedDiffInternal.GetTestAccessor().TextEditor.ActiveTextAreaControl;
+            int offset = textArea.Document.TextContent.IndexOf("+" + _firstChangeMessage, StringComparison.Ordinal);
+            offset.Should().BeGreaterThanOrEqualTo(0);
+            textArea.SelectionManager.ClearSelection();
+            textArea.Caret.Position = new TextLocation(1, textArea.Document.GetLineNumberForOffset(offset));
+
+            // Resetting uncommitted changes asks for confirmation: answer Yes
+            selectedDiff.ResetSelectedLinesConfirmationDialog.Created += (s, e) =>
+            {
+                selectedDiff.ResetSelectedLinesConfirmationDialog.Buttons[0].PerformClick();
+            };
+            selectedDiff.ExecuteCommand(FileViewer.Command.ResetHunk).Should().BeTrue();
+            AsyncTestHelper.JoinPendingOperations();
+
+            string fileContents = File.ReadAllText(Path.Combine(_referenceRepository.Module.WorkingDir, _resetTxtMessage)).ReplaceLineEndings("\n");
+            fileContents.Should().Contain(_line2ChangeMessage).And.Contain(_secondChangeMessage).And.NotContain(_firstChangeMessage);
+            _referenceRepository.Module.GitExecutable.GetOutput("diff --cached -- reset.txt").Should().BeEmpty();
+        });
+    }
+
+    [Test]
+    public void Line_and_hunk_commands_should_do_nothing_in_a_combined_diff()
+    {
+        RunFormTest(async form =>
+        {
+            // The file exists, so only the combined diff view mode can disable line patching
+            string commitId = _referenceRepository.CreateCommit("base", "a\nb\nc\n", "merged.txt");
+            GitRevision revision = _referenceRepository.Module.GetRevision(ObjectId.Parse(commitId));
+            FileStatusItem item = new(new GitRevision(ObjectId.CombinedDiffId), revision, new GitItemStatus("merged.txt"));
+            const string combinedDiff = "diff --cc merged.txt\nindex 1111111,2222222..3333333\n--- a/merged.txt\n+++ b/merged.txt\n@@@ -1,3 -1,3 +1,3 @@@\n  a\n- b\n +B\n++c\n";
+
+            FileViewer fileViewer = form.GetTestAccessor().SelectedDiff;
+            await fileViewer.ViewCombinedDiffAsync(item, combinedDiff, line: null, openWithDifftool: null);
+            AsyncTestHelper.JoinPendingOperations();
+
+            fileViewer.SupportLinePatching.Should().BeFalse();
+            FileViewer.TestAccessor accessor = fileViewer.GetTestAccessor();
+            accessor.ExecuteCommand(FileViewer.Command.StageHunk).Should().BeFalse();
+            accessor.ExecuteCommand(FileViewer.Command.ResetHunk).Should().BeFalse();
+            accessor.ExecuteCommand(FileViewer.Command.StageLines).Should().BeFalse();
+            accessor.ExecuteCommand(FileViewer.Command.ResetLines).Should().BeFalse();
+        });
+    }
+
+    [Test]
+    public void ResetHunk_should_revert_only_the_hunk_at_caret_from_a_commit()
+    {
+        RunFormTest(async form =>
+        {
+            string contents = string.Concat(Enumerable.Range(1, 20).Select(i => $"line{i}\n"));
+            _referenceRepository.CreateCommit("base", contents, _commitTxtMessage);
+            string commitId = _referenceRepository.CreateCommit("changes", contents.Replace(_line2ChangeMessage, _firstChangeMessage + "\n").Replace(_line18nMessage, _secondChangeMessage + "\n"), _commitTxtMessage);
+
+            FileViewer.TestAccessor diff = await ViewCommitDiffWithCaretAtAsync(form, commitId, _commitTxtMessage, "+" + _secondChangeMessage);
+
+            diff.ExecuteCommand(FileViewer.Command.ResetHunk).Should().BeTrue();
+            AsyncTestHelper.JoinPendingOperations();
+
+            string stagedDiff = _referenceRepository.Module.GitExecutable.GetOutput("diff --cached -- commit.txt");
+            stagedDiff.Should().Contain("-" + _secondChangeMessage).And.Contain("+line18");
+            stagedDiff.Should().NotContain(_firstChangeMessage);
+
+            string fileContents = File.ReadAllText(Path.Combine(_referenceRepository.Module.WorkingDir, _commitTxtMessage)).ReplaceLineEndings("\n");
+            fileContents.Should().Contain(_firstChangeMessage).And.Contain(_line18nMessage).And.NotContain(_secondChangeMessage);
+        });
+    }
+
+    /// <summary>
+    /// Shows the diff of <paramref name="fileName"/> in <paramref name="commitId"/> in the commit form's diff viewer,
+    /// with the caret (and no selection) on the line starting with <paramref name="caretLine"/>.
+    /// </summary>
+    private async Task<FileViewer.TestAccessor> ViewCommitDiffWithCaretAtAsync(FormCommit form, string commitId, string fileName, string caretLine)
+    {
+        FileViewer fileViewer = form.GetTestAccessor().SelectedDiff;
+        GitModule module = _referenceRepository.Module;
+        GitRevision revision = module.GetRevision(ObjectId.Parse(commitId));
+        GitRevision parent = module.GetRevision(revision.FirstParentId);
+        GitItemStatus item = module.GetDiffFilesWithSubmodulesStatus(parent.ObjectId, revision.ObjectId, parent.ObjectId, excludeSkipWorktreeFiles: false, UntrackedFilesMode.No, CancellationToken.None)
+            .Single(i => i.Name == fileName);
+
+        await fileViewer.ViewChangesAsync(new FileStatusItem(parent, revision, item), CancellationToken.None);
+        AsyncTestHelper.JoinPendingOperations();
+
+        FileViewer.TestAccessor accessor = fileViewer.GetTestAccessor();
+        TextAreaControl textArea = accessor.FileViewerInternal.GetTestAccessor().TextEditor.ActiveTextAreaControl;
+        int offset = textArea.Document.TextContent.IndexOf(caretLine, StringComparison.Ordinal);
+        offset.Should().BeGreaterThanOrEqualTo(0);
+        textArea.SelectionManager.ClearSelection();
+        textArea.Caret.Position = new TextLocation(1, textArea.Document.GetLineNumberForOffset(offset));
+        return accessor;
+    }
+
     private void RunGeometryMemoryTest(Func<FormCommit, Rectangle> boundsAccessor, Action<Rectangle, Rectangle> testDriver)
     {
         Rectangle bounds1 = Rectangle.Empty;
@@ -765,14 +1091,14 @@ public class FormCommitTests
         UITest.RunForm(
             showForm: () =>
             {
-                ClassicAssert.True(commitKind switch
+                (commitKind switch
                 {
                     CommitKind.Normal => _commands.StartCommitDialog(owner: null),
                     CommitKind.Squash => _commands.StartSquashCommitDialog(owner: null, _referenceRepository.Module.GetRevision()),
                     CommitKind.Fixup => _commands.StartFixupCommitDialog(owner: null, _referenceRepository.Module.GetRevision()),
                     CommitKind.Amend => _commands.StartAmendCommitDialog(owner: null, _referenceRepository.Module.GetRevision()),
                     _ => throw new ArgumentException($"Unsupported commit kind: {commitKind}", nameof(commitKind))
-                });
+                }).Should().BeTrue();
 
                 // Await updated FileViewer
                 AsyncTestHelper.JoinPendingOperations();

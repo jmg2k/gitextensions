@@ -35,6 +35,7 @@ partial class FormBrowse
         commitInfoRightwardMenuItem = new ToolStripMenuItem();
         toolStripSeparator17 = new ToolStripSeparator();
         toolStripButtonLevelUp = new ToolStripSplitButton();
+        toolStripWorktrees = new ToolStripSplitButton();
         _NO_TRANSLATE_WorkingDir = new WorkingDirectoryToolStripSplitButton();
         branchSelect = new ToolStripSplitButton();
         toolStripSeparator1 = new ToolStripSeparator();
@@ -209,6 +210,7 @@ partial class FormBrowse
         menuCommitInfoPosition,
         toolStripSeparator17,
         toolStripButtonLevelUp,
+        toolStripWorktrees,
         _NO_TRANSLATE_WorkingDir,
         branchSelect,
         toolStripSeparator1,
@@ -310,6 +312,17 @@ partial class FormBrowse
         toolStripButtonLevelUp.Size = new Size(32, 22);
         toolStripButtonLevelUp.ToolTipText = "Submodules";
         toolStripButtonLevelUp.ButtonClick += toolStripButtonLevelUp_ButtonClick;
+        // 
+        // toolStripWorktrees
+        // 
+        toolStripWorktrees.DisplayStyle = ToolStripItemDisplayStyle.Image;
+        toolStripWorktrees.Image = Properties.Images.WorkTree;
+        toolStripWorktrees.Name = "toolStripWorktrees";
+        toolStripWorktrees.Size = new Size(32, 22);
+        toolStripWorktrees.ToolTipText = "Worktrees";
+        toolStripWorktrees.Visible = false;
+        toolStripWorktrees.ButtonClick += toolStripWorktrees_ButtonClick;
+        toolStripWorktrees.DropDownOpening += toolStripWorktrees_DropDownOpening;
         // 
         // _NO_TRANSLATE_WorkingDir
         // 
@@ -638,7 +651,6 @@ partial class FormBrowse
         // 
         notificationBarBisectInProgress.Dock = DockStyle.Top;
         notificationBarBisectInProgress.Location = new Point(0, 33);
-        notificationBarBisectInProgress.MinimumSize = new Size(0, 33);
         notificationBarBisectInProgress.Name = "notificationBarBisectInProgress";
         notificationBarBisectInProgress.Size = new Size(561, 33);
         notificationBarBisectInProgress.TabIndex = 1;
@@ -648,7 +660,6 @@ partial class FormBrowse
         // 
         notificationBarGitActionInProgress.Dock = DockStyle.Top;
         notificationBarGitActionInProgress.Location = new Point(0, 0);
-        notificationBarGitActionInProgress.MinimumSize = new Size(0, 33);
         notificationBarGitActionInProgress.Name = "notificationBarGitActionInProgress";
         notificationBarGitActionInProgress.Size = new Size(561, 33);
         notificationBarGitActionInProgress.TabIndex = 0;
@@ -1554,6 +1565,7 @@ partial class FormBrowse
     private ToolStripSeparator toolStripSeparator22;
     private ToolStripSeparator toolStripSeparator23;
     private ToolStripSplitButton toolStripButtonLevelUp;
+    private ToolStripSplitButton toolStripWorktrees;
     private ToolStripSplitButton toolStripButtonPull;
     private ToolStripMenuItem mergeToolStripMenuItem;
     private ToolStripMenuItem rebaseToolStripMenuItem1;

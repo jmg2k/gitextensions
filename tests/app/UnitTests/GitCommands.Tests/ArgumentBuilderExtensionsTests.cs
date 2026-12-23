@@ -40,12 +40,12 @@ public sealed class ArgumentBuilderExtensionsTests
             new ArgumentBuilder
             {
                 "foo",
-                { true, (string)null }
+                { true, (string?)null }
             });
 
         static void Test(string expected, ArgumentBuilder command)
         {
-            ClassicAssert.AreEqual(expected, command.ToString());
+            command.ToString().Should().Be(expected);
         }
     }
 
@@ -102,7 +102,7 @@ public sealed class ArgumentBuilderExtensionsTests
 
         static void Test(string expected, ArgumentBuilder command)
         {
-            ClassicAssert.AreEqual(expected, command.ToString());
+            command.ToString().Should().Be(expected);
         }
     }
 
@@ -127,12 +127,12 @@ public sealed class ArgumentBuilderExtensionsTests
             "foo",
             [
                 "foo",
-                (IEnumerable<string>)null
+                (IEnumerable<string>?)null
             ]);
 
         static void Test(string expected, ArgumentBuilder command)
         {
-            ClassicAssert.AreEqual(expected, command.ToString());
+            command.ToString().Should().Be(expected);
         }
     }
 
@@ -176,7 +176,7 @@ public sealed class ArgumentBuilderExtensionsTests
             new ArgumentBuilder
             {
                 "foo",
-                { true, (IEnumerable<string>)null }
+                { true, (IEnumerable<string>?)null }
             });
 
         Test(
@@ -184,12 +184,12 @@ public sealed class ArgumentBuilderExtensionsTests
             new ArgumentBuilder
             {
                 "foo",
-                { false, (IEnumerable<string>)null }
+                { false, (IEnumerable<string>?)null }
             });
 
         static void Test(string expected, ArgumentBuilder command)
         {
-            ClassicAssert.AreEqual(expected, command.ToString());
+            command.ToString().Should().Be(expected);
         }
     }
 
@@ -197,26 +197,27 @@ public sealed class ArgumentBuilderExtensionsTests
     public void Handles_all_enum_members()
     {
         Test<ForcePushOptions>();
+        Test<PartialCloneFilter>();
         Test<UntrackedFilesMode>();
         Test<IgnoreSubmodulesMode>();
         Test<GitBisectOption>();
 
         void Test<T>()
         {
-            System.Reflection.MethodInfo method = typeof(ArgumentBuilderExtensions).GetMethod(
+            System.Reflection.MethodInfo? method = typeof(ArgumentBuilderExtensions).GetMethod(
                 nameof(ArgumentBuilderExtensions.Add),
                 [
                     typeof(ArgumentBuilder),
                     typeof(T)
                 ]);
 
-            ClassicAssert.NotNull(method);
+            method.Should().NotBeNull();
 
             foreach (T member in Enum.GetValues(typeof(T)))
             {
                 ArgumentBuilder args = [];
 
-                ClassicAssert.DoesNotThrow(() => method.Invoke(null, [args, member]));
+                ((Action)(() => method!.Invoke(null, [args, member]))).Should().NotThrow();
             }
         }
     }
@@ -224,28 +225,29 @@ public sealed class ArgumentBuilderExtensionsTests
     [Test]
     public void Handle_artificial_objectid()
     {
-        ClassicAssert.Throws<ArgumentException>(() => new ArgumentBuilder
+        ((Action)(() => new ArgumentBuilder
         {
             ObjectId.WorkTreeId
-        });
-        ClassicAssert.Throws<ArgumentException>(() => new ArgumentBuilder
+        })).Should().Throw<ArgumentException>();
+        ((Action)(() => new ArgumentBuilder
         {
             ObjectId.IndexId
-        });
-        ClassicAssert.Throws<ArgumentException>(() => new ArgumentBuilder
+        })).Should().Throw<ArgumentException>();
+        ((Action)(() => new ArgumentBuilder
         {
             ObjectId.CombinedDiffId
-        });
+        })).Should().Throw<ArgumentException>();
     }
 
-    [TestCase(null)]
-    public void Handle_null_objectid(ObjectId id)
+    [Test]
+    public void Add_PartialCloneFilter_ensure_all_switches_are_handled()
     {
-        ArgumentBuilder args =
-        [
-            id
-        ];
-        ClassicAssert.AreEqual(args.ToString(), "");
+        new ArgumentBuilder { PartialCloneFilter.None }.ToString().Should().BeEmpty();
+        new ArgumentBuilder { PartialCloneFilter.Blobless }.ToString().Should().Be("--filter=blob:none");
+        new ArgumentBuilder { PartialCloneFilter.Treeless }.ToString().Should().Be("--filter=tree:0");
+
+        ((Action)(() => _ = new ArgumentBuilder { (PartialCloneFilter)999 }))
+            .Should().Throw<System.ComponentModel.InvalidEnumArgumentException>();
     }
 
     [Test]
@@ -334,8 +336,8 @@ public sealed class ArgumentBuilderExtensionsTests
         string[] args = [.. batch.Select(item => item.Argument.ToString())];
         int[] counts = [.. batch.Select(item => item.BatchItemsCount)];
 
-        ClassicAssert.AreEqual(expected, args);
-        ClassicAssert.AreEqual(expectedCounts, counts);
+        args.Should().Equal(expected);
+        counts.Should().Equal(expectedCounts);
     }
 
     // 8: 'checkout'
@@ -355,6 +357,6 @@ public sealed class ArgumentBuilderExtensionsTests
     public void BuildBatchArguments_builder_throw_invalid_argument_exception(string command, string[] arguments, int maxLength,
         int baseLength = 0)
     {
-        ClassicAssert.Throws<ArgumentException>(() => new GitArgumentBuilder(command).BuildBatchArguments(arguments, baseLength, maxLength));
+        ((Action)(() => new GitArgumentBuilder(command).BuildBatchArguments(arguments, baseLength, maxLength))).Should().Throw<ArgumentException>();
     }
 }

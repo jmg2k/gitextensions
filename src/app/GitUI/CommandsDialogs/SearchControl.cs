@@ -1,4 +1,5 @@
-﻿using GitCommands;
+﻿using System.Diagnostics.CodeAnalysis;
+using GitCommands;
 
 namespace GitUI.CommandsDialogs;
 
@@ -11,6 +12,7 @@ public partial class SearchControl<T> : UserControl, IDisposable where T : class
     public event Action? OnTextEntered;
     public event Action? OnCancelled;
 
+    [AllowNull]
     public override string Text
     {
         get => txtSearchBox.Text;
@@ -29,6 +31,8 @@ public partial class SearchControl<T> : UserControl, IDisposable where T : class
         _getCandidates = getCandidates;
         _onSizeChanged = onSizeChanged;
         AutoFit();
+
+        this.EnableProperWordBoundaries();
 
         void CloseDropDownWhenLostFocus()
         {

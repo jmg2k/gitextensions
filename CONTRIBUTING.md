@@ -35,8 +35,8 @@ you'll want to browse our [wiki](https://github.com/gitextensions/gitextensions/
 
 Good places to start contributing include:
 
-- Open [bugs](https://github.com/gitextensions/gitextensions/labels/%3Abeetle%3A%20type%3A%20bug)
-- Open issues marked [good first issue](https://github.com/gitextensions/gitextensions/labels/%3Anerd_face%3A%20good%20first%20issue)
+- Open [bugs](https://github.com/gitextensions/gitextensions/labels/type%3A%20bug)
+- Open issues marked [good first issue](https://github.com/gitextensions/gitextensions/labels/good%20first%20issue)
 - Open issues marked [up-for-grabs](https://github.com/gitextensions/gitextensions/labels/up-for-grabs)
 
 It's a good idea to mention that you're picking something up by commenting on its issue.
@@ -60,6 +60,16 @@ When filing a pull request, you should be prepared to answer questions about you
 and to perform additional work on the changes in response to review feedback.
 
 [Learn how we deal with translations](https://github.com/gitextensions/gitextensions/wiki/Translations).
+
+## Git Blame
+
+This repository includes a `.git-blame-ignore-revs` file that lists commits with
+large-scale, non-functional changes (e.g. formatting, namespace style). GitHub's
+blame view can use this file. To enable the same behavior locally, run this once per clone:
+
+```
+git config blame.ignoreRevsFile .git-blame-ignore-revs
+```
 
 ## Conduct
 

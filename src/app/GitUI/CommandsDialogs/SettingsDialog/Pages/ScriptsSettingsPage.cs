@@ -4,7 +4,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Reflection;
 using GitCommands;
-using GitCommands.Utils;
+using GitExtensions.Extensibility;
 using GitExtUtils;
 using GitExtUtils.GitUI;
 using GitUI.ScriptsEngine;
@@ -159,19 +159,20 @@ Diff selection:
 
     public override void OnPageShown()
     {
-        if (!EnvUtils.RunningOnWindows())
+        if (!OperatingSystem.IsWindows())
         {
             return;
         }
 
-        if (EmbeddedIcons.Images.Count == 0)
+        bool containsAnyImageWithoutPath = EmbeddedIcons.Images.Keys.Cast<string>().Any(name => !name.ContainsAny(Delimiters.PathSeparatorsSearchValues));
+        if (!containsAnyImageWithoutPath)
         {
             System.Resources.ResourceManager rm = new("GitUI.Properties.Images", Assembly.GetExecutingAssembly());
 
             // dummy request; for some strange reason the ResourceSets are not loaded until after the first object request... bug?
             rm.GetObject("dummy");
 
-            using System.Resources.ResourceSet resourceSet = rm.GetResourceSet(CultureInfo.CurrentUICulture, true, true);
+            using System.Resources.ResourceSet? resourceSet = rm.GetResourceSet(CultureInfo.CurrentUICulture, true, true);
             Validates.NotNull(resourceSet);
             foreach (DictionaryEntry icon in resourceSet.Cast<DictionaryEntry>().OrderBy(icon => icon.Key))
             {
@@ -222,7 +223,7 @@ Diff selection:
             scripts.Add(proxy);
         }
 
-        AppSettings.OwnScripts = _scriptsManager.SerializeIntoXml();
+        AppSettings.OwnScripts.Value = _scriptsManager.SerializeIntoXml();
 
         base.PageToSettings();
     }
@@ -276,7 +277,7 @@ Diff selection:
 
             if (selectedScript is not null)
             {
-                ListViewItem lvi = lvScripts.Items.Cast<ListViewItem>().FirstOrDefault(x => x.Tag == selectedScript);
+                ListViewItem? lvi = lvScripts.Items.Cast<ListViewItem>().FirstOrDefault(x => x.Tag == selectedScript);
                 if (lvi is not null)
                 {
                     lvi.Selected = true;
@@ -378,7 +379,7 @@ Diff selection:
         BindScripts(_scripts, script);
     }
 
-    private void lvScripts_ItemChecked(object sender, ItemCheckedEventArgs e)
+    private void lvScripts_ItemChecked(object? sender, ItemCheckedEventArgs e)
     {
         if (_handlingCheck)
         {
@@ -391,7 +392,7 @@ Diff selection:
         _handlingCheck = false;
     }
 
-    private void lvScripts_SelectedIndexChanged(object sender, EventArgs e)
+    private void lvScripts_SelectedIndexChanged(object? sender, EventArgs e)
     {
         if (lvScripts.SelectedItems.Count < 1 || lvScripts.SelectedItems[0].Tag is not ScriptInfoProxy script)
         {
@@ -400,7 +401,14 @@ Diff selection:
         }
 
         SelectedScript = script;
-        propertyGrid1.SelectedObject = script;
+
+        // Reassigning the same object would make the grid commit any pending edit (e.g. an open Icon drop-down list).
+        // This handler runs synchronously within ListViewItem.Selected in BindScripts, so the commit would re-enter
+        // BindScripts, which clears the items while the outer call is still selecting one of them.
+        if (propertyGrid1.SelectedObject != script)
+        {
+            propertyGrid1.SelectedObject = script;
+        }
 
         int index = _scripts.IndexOf(script);
         btnMoveUp.Enabled = index > 0;
@@ -422,5 +430,13 @@ Diff selection:
             propertyGrid1.SetLabelColumnWidth(DpiUtil.Scale(240));
             propertyGrid1.SetTag(widthSetTag);
         }
+    }
+
+    internal TestAccessor GetTestAccessor() => new(this);
+
+    internal readonly struct TestAccessor(ScriptsSettingsPage page)
+    {
+        public ListView lvScripts => page.lvScripts;
+        public PropertyGrid propertyGrid1 => page.propertyGrid1;
     }
 }

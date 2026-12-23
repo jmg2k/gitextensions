@@ -45,7 +45,7 @@ public partial class GrepHighlightService : TextHighlightService
         int increase = next ? 1 : -1;
 
         // If start index is on a match, move to next
-        if (_diffLinesInfo.DiffLines.TryGetValue(rowIndexInText, out DiffLineInfo lineInfo) && lineInfo.LineType == DiffLineType.Grep)
+        if (_diffLinesInfo.DiffLines.TryGetValue(rowIndexInText, out DiffLineInfo? lineInfo) && lineInfo.LineType == DiffLineType.Grep)
         {
             rowIndexInText += increase;
         }
@@ -72,7 +72,7 @@ public partial class GrepHighlightService : TextHighlightService
         commandConfiguration.Add(new GitConfigItem("color.grep.separator", ""), "grep");
 
         SetIfUnsetInGit(key: "color.grep.function", value: "white dim reverse");
-        if (AppSettings.ReverseGitColoring.Value)
+        if (AppSettings.ReverseGitColoring)
         {
             SetIfUnsetInGit(key: "color.grep.matchselected", value: "red bold reverse");
         }

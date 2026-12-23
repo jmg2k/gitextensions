@@ -54,7 +54,7 @@ partial class FormVerify
         /// <summary>
         /// Id (SHA-1 hash) of parent commit to the lost object.
         /// </summary>
-        public ObjectId? Parent { get; private set; }
+        public ObjectId Parent { get; private set; }
 
         /// <summary>
         /// Diagnostics and object type.
@@ -75,7 +75,12 @@ partial class FormVerify
             // TODO use enum for RawType
             ObjectType = objectType;
             RawType = rawType;
-            ObjectId = objectId ?? throw new ArgumentNullException(nameof(objectId));
+            if (objectId.IsZero)
+            {
+                throw new ArgumentNullException(nameof(objectId));
+            }
+
+            ObjectId = objectId;
         }
 
         /// <summary>
@@ -86,9 +91,27 @@ partial class FormVerify
         /// <returns>the metadata for all the commits.</returns>
         public static string[] GetCommitsMetadata(IGitModule module, IEnumerable<string> commitIds)
         {
-            return module.GitExecutable
-                .GetOutput(string.Format(ShowCommandArgumentsFormat, string.Join(" ", commitIds)), outputEncoding: GitModule.LosslessEncoding)
-                .Split('\n');
+            string[] ids = [.. commitIds];
+
+            ExecutionResult result = module.GitExecutable.Execute(
+                string.Format(ShowCommandArgumentsFormat, string.Join(" ", ids)),
+                outputEncoding: GitModule.LosslessEncoding,
+                throwOnErrorExit: false);
+
+            // Fall back to querying each commit individually so a single unreadable object
+            // does not prevent the rest of the batch from being displayed.
+            return result.ExitedSuccessfully
+                ? result.StandardOutput.Split('\n')
+                : [.. ids.Select(id => GetCommitMetadataOrEmpty(module, id))];
+        }
+
+        private static string GetCommitMetadataOrEmpty(IGitModule module, string commitId)
+        {
+            ExecutionResult result = module.GitExecutable.Execute(
+                string.Format(ShowCommandArgumentsFormat, commitId),
+                outputEncoding: GitModule.LosslessEncoding,
+                throwOnErrorExit: false);
+            return result.ExitedSuccessfully ? result.StandardOutput : "";
         }
 
         public void FillCommitData(IGitModule module, string commitLog)
@@ -99,9 +122,9 @@ partial class FormVerify
                 // TODO: cache
                 Author = module.ReEncodeStringFromLossless(logPatternMatch.Groups["author"].Value);
                 Subject = module.ReEncodeCommitMessage(logPatternMatch.Groups["subject"].Value) ?? "";
-                Date = DateTimeUtils.ParseUnixTime(logPatternMatch.Groups["date"].Value);
-                string firstParent = logPatternMatch.Groups["first_parent"].Value;
-                if (!string.IsNullOrEmpty(firstParent))
+                Date = DateTimeUtils.ParseUnixTime(logPatternMatch.Groups["date"].ValueSpan);
+                ReadOnlySpan<char> firstParent = logPatternMatch.Groups["first_parent"].ValueSpan;
+                if (!firstParent.IsEmpty)
                 {
                     Parent = ObjectId.Parse(firstParent);
                 }
@@ -147,14 +170,14 @@ partial class FormVerify
                     result.Parent = ObjectId.Parse(tagData, tagPatternMatch.Groups["parent"]);
                     result.Author = module.ReEncodeStringFromLossless(tagPatternMatch.Groups["author"].Value);
                     result.TagName = tagPatternMatch.Groups["tagname"].Value;
-                    result.Subject = result.TagName + ":" + tagPatternMatch.Groups["subject"].Value;
-                    result.Date = DateTimeUtils.ParseUnixTime(tagPatternMatch.Groups["date"].Value);
+                    result.Subject = $"{result.TagName}:{tagPatternMatch.Groups["subject"].ValueSpan}";
+                    result.Date = DateTimeUtils.ParseUnixTime(tagPatternMatch.Groups["date"].ValueSpan);
                 }
             }
             else if (objectType == LostObjectType.Blob)
             {
-                string hash = objectId.ToString();
-                string blobPath = Path.Combine(module.WorkingDirGitDir, "objects", hash[..2], hash[2..ObjectId.Sha1CharCount]);
+                ReadOnlySpan<char> hash = objectId.ToString().AsSpan();
+                string blobPath = Path.Join(module.WorkingDirGitDir, "objects", hash[..2], hash[2..ObjectId.Sha1CharCount]);
                 result.Date = new FileInfo(blobPath).CreationTime;
             }
 
@@ -174,7 +197,7 @@ partial class FormVerify
                     return LostObjectType.Other;
                 }
 
-                return matchedGroup.Value switch
+                return matchedGroup.ValueSpan switch
                 {
                     "commit" => LostObjectType.Commit,
                     "blob" => LostObjectType.Blob,

@@ -2,7 +2,8 @@ using GitCommands;
 using GitExtensions.Extensibility;
 using GitExtensions.Extensibility.Git;
 using GitExtUtils;
-using GitUI.UserControls;
+using GitUI.ConsoleEmulation;
+using GitUI.ConsoleEmulation.PlainText;
 
 namespace GitUI.HelperDialogs;
 
@@ -19,8 +20,8 @@ public partial class FormProcess : FormStatus
     public HandleOnExit? HandleOnExitCallback { get; set; }
     public readonly Dictionary<string, string> ProcessEnvVariables = [];
 
-    private FormProcess(IGitUICommands commands, ConsoleOutputControl? outputControl, ArgumentString arguments, string workingDirectory, string? input, bool useDialogSettings, string? process)
-        : base(commands, outputControl, useDialogSettings)
+    private FormProcess(IGitUICommands commands, IConsoleEmulatorsRegistry consoleEmulatorsRegistry, ArgumentString arguments, string workingDirectory, string? input, bool useDialogSettings, string? process)
+        : base(commands, consoleEmulatorsRegistry, useDialogSettings)
     {
         ProcessCallback = ProcessStart;
         AbortCallback = ProcessAbort;
@@ -37,7 +38,11 @@ public partial class FormProcess : FormStatus
 
                 // In some WSL environments the current working directory is not passed along to the git command without using the `--cd` argument. Adding it to
                 // the command line is required for these environments. For those that do not need it using the argument is just redundant.
-                arguments = $"-d {wslDistro} --cd {WorkingDirectory.RemoveTrailingPathSeparator().Quote()} {AppSettings.WslGitCommand} {arguments}";
+                // `--exec` bypasses the distro's default login shell. Without it, wsl.exe re-parses the git command line through that shell
+                // (e.g. zsh), which glob-expands patterns like "--exclude=refs/sessions/**" before git ever sees them. zsh's default
+                // "nomatch" behaviour then aborts the whole command with a non-zero exit and no output when the pattern matches nothing,
+                // which silently empties revision/diff output for any repo whose distro defaults to zsh (or any shell) with that setting.
+                arguments = $"-d {wslDistro} --cd {WorkingDirectory.RemoveTrailingPathSeparator().Quote()} --exec {AppSettings.WslGitCommand} {arguments}";
             }
         }
 
@@ -50,12 +55,12 @@ public partial class FormProcess : FormStatus
             Text += $" ({displayPath})";
         }
 
-        ConsoleOutput.ProcessExited += delegate { OnExit(ConsoleOutput.ExitCode); };
-        ConsoleOutput.DataReceived += DataReceivedCore;
+        ConsoleCommandRunner.CommandProcessExited += (_, args) => OnExit(args.ExitCode);
+        ConsoleCommandRunner.CommandOutputReceived += DataReceivedCore;
     }
 
     public FormProcess(IGitUICommands commands, ArgumentString arguments, string workingDirectory, string? input, bool useDialogSettings, string? process = null)
-        : this(commands, outputControl: null, arguments, workingDirectory, input, useDialogSettings, process)
+        : this(commands, consoleEmulatorsRegistry: commands.GetRequiredService<IConsoleEmulatorsRegistry>(), arguments, workingDirectory, input, useDialogSettings, process)
     {
     }
 
@@ -63,11 +68,16 @@ public partial class FormProcess : FormStatus
     // so that result is other than OK or Cancel.
 
     public static bool ShowDialog(IWin32Window? owner, IGitUICommands commands, ArgumentString arguments, string workingDirectory, string? input, bool useDialogSettings, string? process = null)
+        => ShowDialog(owner, commands, arguments, workingDirectory, input, useDialogSettings, out string _, process);
+
+    public static bool ShowDialog(IWin32Window? owner, IGitUICommands commands, ArgumentString arguments, string workingDirectory, string? input, bool useDialogSettings, out string output, string? process = null)
     {
         DebugHelpers.Assert(owner is not null, "Progress window must be owned by another window! This is a bug, please correct and send a pull request with a fix.");
 
         using FormProcess formProcess = new(commands, arguments, workingDirectory, input, useDialogSettings, process);
         formProcess.ShowDialog(owner);
+        output = formProcess.GetOutputString();
+
         return !formProcess.ErrorOccurred();
     }
 
@@ -104,17 +114,10 @@ public partial class FormProcess : FormStatus
     private void ProcessStart(FormStatus form)
     {
         BeforeProcessStart();
-        string quotedProcessString = ProcessString;
-        if (quotedProcessString.Contains(' '))
-        {
-            quotedProcessString = quotedProcessString.Quote();
-        }
-
-        AppendMessage($"{quotedProcessString} {ProcessArguments}{Environment.NewLine}");
 
         try
         {
-            ConsoleOutput.StartProcess(ProcessString, ProcessArguments, WorkingDirectory, ProcessEnvVariables);
+            ConsoleCommandRunner.StartCommand(ProcessString!, ProcessArguments!, WorkingDirectory, ProcessEnvVariables);
 
             if (!string.IsNullOrEmpty(ProcessInput))
             {
@@ -128,7 +131,7 @@ public partial class FormProcess : FormStatus
         }
         catch (Exception e)
         {
-            AppendMessage($"{Environment.NewLine}{e.ToStringWithData()}{Environment.NewLine}");
+            MessageBoxes.ShowError(this, e.ToStringWithData(), "Failed to run command");
             OnExit(1);
         }
     }
@@ -142,7 +145,7 @@ public partial class FormProcess : FormStatus
     {
         try
         {
-            ConsoleOutput.KillProcess();
+            ConsoleCommandRunner.KillCommandProcess();
 
             GitModule module = new(UICommands.GetRequiredService<IGitExecutorProvider>(), WorkingDirectory);
             module.UnlockIndex(includeSubmodules: true);
@@ -183,11 +186,11 @@ public partial class FormProcess : FormStatus
         });
     }
 
-    protected virtual void DataReceived(object sender, TextEventArgs e)
+    protected virtual void DataReceived(object sender, ConsoleOutputEventArgs e)
     {
     }
 
-    private void DataReceivedCore(object sender, TextEventArgs e)
+    private void DataReceivedCore(object? sender, ConsoleOutputEventArgs e)
     {
         // CarriageReturn has its literal meaning here, i.e. it is not a line end, but terminates transient progress information
         if (e.Text.EndsWith(Delimiters.CarriageReturn))
@@ -199,29 +202,29 @@ public partial class FormProcess : FormStatus
             const string ansiSuffix = "\u001B[K";
             string line = e.Text.Replace(ansiSuffix, "");
 
-            if (ConsoleOutput.IsDisplayingFullProcessOutput)
+            // To the internal log (which can be then retrieved as full text from this form)
+            OutputLog.Append(line);
+
+            if (ConsoleCommandRunner is IPlainTextConsoleCommandRunner plainTextRunner)
             {
-                OutputLog.Append(line); // To the log only, display control displays it by itself
-            }
-            else
-            {
-                AppendOutput(line); // Both to log and display control
+                // Plain text emulator is not emitting process output, so do it manually
+                plainTextRunner.WriteOutputText(line);
+
+                if (!line.EndsWith(Delimiters.LineFeed))
+                {
+                    this.InvokeAndForget(() =>
+                    {
+                        if (ShowPassword.CheckState == CheckState.Unchecked)
+                        {
+                            ShowPassword.CheckState = CheckState.Indeterminate;
+                            PasswordInput.Focus();
+                        }
+                    });
+                }
             }
         }
 
-        DataReceived(sender, e);
-    }
-
-    /// <summary>
-    /// Appends a line of text (CRLF added automatically) both to the logged output (<see cref="FormStatus.GetOutputString"/>) and to the display console control.
-    /// </summary>
-    public void AppendOutput(string line)
-    {
-        // To the internal log (which can be then retrieved as full text from this form)
-        OutputLog.Append(line);
-
-        // To the display control
-        AppendMessage(line);
+        DataReceived(sender!, e);
     }
 
     public static bool IsOperationAborted(string dialogResult)

@@ -1,5 +1,4 @@
-﻿using FluentAssertions;
-using GitCommands;
+﻿using GitCommands;
 using GitExtensions.Extensibility.Git;
 using GitUI;
 using GitUI.UserControls;
@@ -10,22 +9,21 @@ namespace GitUITests.UserControls;
 
 [SetCulture("en-US")]
 [SetUICulture("en-US")]
-[TestFixture]
 [Apartment(ApartmentState.STA)]
 public class FilterToolBarTests
 {
     private bool _originalShowOnlyFirstParent;
     private bool _originalShowReflogReferences;
-    private FilterToolBar _filterToolBar;
-    private IGitModule _gitModule;
-    private IRevisionGridFilter _revisionGridFilter;
+    private FilterToolBar _filterToolBar = null!;
+    private IGitModule _gitModule = null!;
+    private IRevisionGridFilter _revisionGridFilter = null!;
 
     [SetUp]
     public void Setup()
     {
         _originalShowOnlyFirstParent = AppSettings.ShowOnlyFirstParent;
         _originalShowReflogReferences = AppSettings.ShowReflogReferences;
-        AppSettings.ShowOnlyFirstParent = false;
+        AppSettings.ShowOnlyFirstParent.Value = false;
         AppSettings.ShowReflogReferences.Value = false;
 
         _gitModule = Substitute.For<IGitModule>();
@@ -38,7 +36,8 @@ public class FilterToolBarTests
     [TearDown]
     public void TearDown()
     {
-        AppSettings.ShowOnlyFirstParent = _originalShowOnlyFirstParent;
+        _filterToolBar.Dispose();
+        AppSettings.ShowOnlyFirstParent.Value = _originalShowOnlyFirstParent;
         AppSettings.ShowReflogReferences.Value = _originalShowReflogReferences;
     }
 
@@ -181,7 +180,7 @@ public class FilterToolBarTests
     [TestCase(null, "")]
     [TestCase("", "")]
     [TestCase("foo", "foo")]
-    public void SetBranchFilter(string given, string expected)
+    public void SetBranchFilter(string? given, string expected)
     {
         _filterToolBar.GetTestAccessor().tscboBranchFilter.Items.AddRange(new[] { "one", "two" });
 
@@ -193,7 +192,7 @@ public class FilterToolBarTests
 
     [TestCase(null, "")]
     [TestCase("", "")]
-    public void SetRevisionFilter_when_empty(string given, string expected)
+    public void SetRevisionFilter_when_empty(string? given, string expected)
     {
         _filterToolBar.SetRevisionFilter(given);
 
@@ -202,7 +201,7 @@ public class FilterToolBarTests
     }
 
     [TestCase("foo", "foo")]
-    public void SetRevisionFilter(string given, string expected)
+    public void SetRevisionFilter(string? given, string expected)
     {
         _filterToolBar.SetRevisionFilter(given);
 
@@ -233,14 +232,14 @@ public class FilterToolBarTests
         bool original = AppSettings.ShowOnlyFirstParent;
         try
         {
-            AppSettings.ShowOnlyFirstParent = settingValue;
+            AppSettings.ShowOnlyFirstParent.Value = settingValue;
 
             _revisionGridFilter.FilterChanged += Raise.EventWith(_revisionGridFilter, new FilterChangedEventArgs(new()));
             _filterToolBar.GetTestAccessor().tsmiShowOnlyFirstParent.Checked.Should().Be(settingValue);
         }
         finally
         {
-            AppSettings.ShowOnlyFirstParent = original;
+            AppSettings.ShowOnlyFirstParent.Value = original;
         }
     }
 

@@ -3,7 +3,7 @@ using GitUIPluginInterfaces;
 
 namespace GitUI.UserControls.RevisionGrid;
 
-internal class GitRefListsForRevision
+internal sealed class GitRefListsForRevision
 {
     private readonly IGitRef[] _allBranches;
     private readonly IGitRef[] _localBranches;
@@ -20,9 +20,9 @@ internal class GitRefListsForRevision
         }
 
         _allBranches = [.. revision.Refs.Where(h => !h.IsTag && (h.IsHead || h.IsRemote))];
-        _localBranches = [.. _allBranches.Where(b => !b.IsRemote)];
+        _localBranches = Array.FindAll(_allBranches, b => !b.IsRemote);
         _branchesWithNoIdenticalRemotes = [.. _allBranches.Where(b => !b.IsRemote ||
-                                                                  !_localBranches.Any(lb => lb.TrackingRemote == b.Remote && lb.MergeWith == b.LocalName))];
+                                                                  !_localBranches.Any(lb => lb.IsTrackingRemote(b)))];
 
         _tags = [.. revision.Refs.Where(h => h.IsTag)];
     }
@@ -34,16 +34,6 @@ internal class GitRefListsForRevision
     public IReadOnlyList<IGitRef> AllTags => _tags;
 
     public IReadOnlyList<IGitRef> BranchesWithNoIdenticalRemotes => _branchesWithNoIdenticalRemotes;
-
-    public IReadOnlyList<string> GetAllBranchNames()
-    {
-        return _allBranches.Select(b => b.Name).ToList();
-    }
-
-    public IReadOnlyList<string> GetAllTagNames()
-    {
-        return AllTags.Select(t => t.Name).ToList();
-    }
 
     /// <summary>
     /// Returns the collection of branches and tags which can be deleted.

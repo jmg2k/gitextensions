@@ -3,8 +3,6 @@ using GitCommands;
 using GitUI.ScriptsEngine;
 
 namespace GitExtensions.UITests.ScriptEngine;
-
-[TestFixture]
 public class ScriptManagerTests
 {
     [Test]
@@ -16,7 +14,7 @@ public class ScriptManagerTests
         {
             ScriptsManager scriptsManager = new();
 
-            AppSettings.OwnScripts = "<ArrayOfScriptInfo />";
+            AppSettings.OwnScripts.Value = "<ArrayOfScriptInfo />";
 
             BindingList<ScriptInfo> scripts = scriptsManager.GetScripts();
 
@@ -34,7 +32,7 @@ public class ScriptManagerTests
         }
         finally
         {
-            AppSettings.OwnScripts = originalScripts;
+            AppSettings.OwnScripts.Value = originalScripts;
         }
     }
 }

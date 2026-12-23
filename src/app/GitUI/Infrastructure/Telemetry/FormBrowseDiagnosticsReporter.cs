@@ -3,7 +3,7 @@ using GitUI.CommandsDialogs;
 
 namespace GitUI.Infrastructure.Telemetry;
 
-internal class FormBrowseDiagnosticsReporter
+internal sealed class FormBrowseDiagnosticsReporter
 {
     private readonly FormBrowse _owner;
 
@@ -29,11 +29,11 @@ internal class FormBrowseDiagnosticsReporter
 
                 // commit info panel
                 { nameof(AppSettings.ShowAuthorAvatarInCommitInfo).FormatKey(), AppSettings.ShowAuthorAvatarInCommitInfo.ToString() },
-                { nameof(AppSettings.ShowGpgInformation).FormatKey(), AppSettings.ShowGpgInformation.Value.ToString() },
+                { nameof(AppSettings.ShowGpgInformation).FormatKey(), AppSettings.ShowGpgInformation.ToString() },
 
                 // other
                 { nameof(AppSettings.ShowAheadBehindData).FormatKey(), AppSettings.ShowAheadBehindData.ToString() },
-                { nameof(AppSettings.CurrentTranslation).FormatKey(), AppSettings.CurrentTranslation },
+                { nameof(AppSettings.CurrentTranslation).FormatKey(), AppSettings.CurrentTranslation ?? "" },
                 { nameof(AppSettings.ShowGitStatusInBrowseToolbar).FormatKey(), AppSettings.ShowGitStatusInBrowseToolbar.ToString() },
                 { nameof(AppSettings.ShowGitStatusForArtificialCommits).FormatKey(), AppSettings.ShowGitStatusForArtificialCommits.ToString() },
                 { nameof(AppSettings.RevisionGraphShowArtificialCommits).FormatKey(), AppSettings.RevisionGraphShowArtificialCommits.ToString() },

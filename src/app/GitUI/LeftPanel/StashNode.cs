@@ -8,7 +8,7 @@ namespace GitUI.LeftPanel;
 [DebuggerDisplay("(Tag) FullPath = {FullPath}, Hash = {ObjectId}, Visible: {Visible}")]
 internal sealed class StashNode : BaseRevisionNode
 {
-    public StashNode(Tree tree, in ObjectId? objectId, string reflogSelector, string subject, bool visible)
+    public StashNode(Tree tree, in ObjectId objectId, string reflogSelector, string subject, bool visible)
         : base(tree, reflogSelector.RemovePrefix("refs/"), visible)
     {
         ObjectId = objectId;
@@ -32,7 +32,7 @@ internal sealed class StashNode : BaseRevisionNode
 
     internal override void OnDoubleClick()
     {
-        OpenStash(TreeViewNode.TreeView);
+        OpenStash(TreeViewNode.TreeView!);
     }
 
     internal bool OpenStash(IWin32Window owner)
@@ -79,7 +79,7 @@ internal sealed class StashNode : BaseRevisionNode
 
                 if (page.Verification.Checked)
                 {
-                    AppSettings.DontConfirmStashDrop = true;
+                    AppSettings.DontConfirmStashDrop.Value = true;
                 }
             }
 

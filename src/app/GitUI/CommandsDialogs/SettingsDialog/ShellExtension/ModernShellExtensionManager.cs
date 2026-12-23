@@ -1,7 +1,6 @@
 ﻿using System.Reflection;
 using System.Runtime.InteropServices;
 using GitCommands;
-using GitCommands.Utils;
 
 namespace GitUI.CommandsDialogs.SettingsDialog.ShellExtension;
 
@@ -31,7 +30,7 @@ public static class ModernShellExtensionManager
     internal const string GitExtensionsShellExPackageName = "GitExtensionsModernShellEx.msix";
 
     public static bool IsSupported =>
-        EnvUtils.IsWindows11OrGreater() && Environment.Is64BitOperatingSystem;
+        OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) && Environment.Is64BitOperatingSystem;
 
     public static bool FilesExist()
     {
@@ -63,7 +62,7 @@ public static class ModernShellExtensionManager
             throw new FileNotFoundException($"Cannot find {GitExtensionsShellExPackageName}");
         }
 
-        string externalLocation = Path.GetDirectoryName(packagePath);
+        string? externalLocation = Path.GetDirectoryName(packagePath);
         if (string.IsNullOrEmpty(externalLocation))
         {
             throw new FileNotFoundException($"Cannot find application directory");
@@ -102,16 +101,16 @@ public static class ModernShellExtensionManager
 
         static IEnumerable<string> GetBinDirectories()
         {
-            string installDir = AppSettings.GetInstallDir();
+            string? installDir = AppSettings.GetInstallDir();
             if (!string.IsNullOrEmpty(installDir))
             {
                 yield return installDir;
             }
 
-            string assemblyPath = Assembly.GetAssembly(typeof(ModernShellExtensionManager))?.Location;
+            string? assemblyPath = Assembly.GetAssembly(typeof(ModernShellExtensionManager))?.Location;
             if (!string.IsNullOrEmpty(assemblyPath))
             {
-                string assemblyDir = Path.GetDirectoryName(assemblyPath);
+                string? assemblyDir = Path.GetDirectoryName(assemblyPath);
                 if (!string.IsNullOrEmpty(assemblyDir))
                 {
                     yield return assemblyDir;

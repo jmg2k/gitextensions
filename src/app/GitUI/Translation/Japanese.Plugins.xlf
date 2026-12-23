@@ -3,7 +3,7 @@
     <body>
       <trans-unit id="cbLoadTestResults.Text">
         <source>Display test results in build status summary for each build result (network intensive!)</source>
-        <target>それぞれのビルド結果に対してビルド状態サマリ内にテスト結果を表示(ネットワークが集中します!)</target>
+        <target>それぞれのビルド結果に対してビルド状態サマリー内にテスト結果を表示 (ネットワークが集中します)</target>
         
       </trans-unit>
     </body>
@@ -19,7 +19,7 @@
         <source>Do you want to build {0}?
 
 {1}</source>
-        <target>{0} をビルドしますか？
+        <target>{0} をビルドしますか?
 
 {1}</target>
         
@@ -60,7 +60,7 @@
       </trans-unit>
       <trans-unit id="_fetchAllSubmodules.Caption">
         <source>Fetch all submodules</source>
-        <target>サブモジュールをすべて取得</target>
+        <target>サブモジュールをすべてフェッチ</target>
         
       </trans-unit>
       <trans-unit id="_fetchImmediatelyOnRepoOpening.Caption">
@@ -75,206 +75,7 @@
       </trans-unit>
       <trans-unit id="_gitCommand.Caption">
         <source>Arguments of git command to run</source>
-        <target>実行するGitコマンドの引数</target>
-        
-      </trans-unit>
-    </body>
-  </file>
-  <file datatype="plaintext" original="BitbucketPlugin" source-language="en" target-language="ja">
-    <body>
-      <trans-unit id="BitbucketBaseUrl.Caption">
-        <source>Specify the base URL to Bitbucket</source>
-        <target>BitbucketのベースURLを指定してください</target>
-        
-      </trans-unit>
-      <trans-unit id="BitbucketDisableSsl.Caption">
-        <source>Disable SSL verification</source>
-        <target>SSL認証を無効化</target>
-        
-      </trans-unit>
-      <trans-unit id="BitbucketPassword.Caption">
-        <source>Bitbucket Password</source>
-        <target>Bitbucketパスワード</target>
-        
-      </trans-unit>
-      <trans-unit id="BitbucketUsername.Caption">
-        <source>Bitbucket Username</source>
-        <target>Bitbucketユーザ名</target>
-        
-      </trans-unit>
-      <trans-unit id="Description.Text">
-        <source>Bitbucket Server</source>
-        <target>Bitbucketサーバ</target>
-        
-      </trans-unit>
-      <trans-unit id="_yourRepositoryIsNotInBitbucket.Text">
-        <source>Your repository is not hosted in BitBucket Server.</source>
-        <target>あなたのリポジトリはBitbucketのサーバーにホストされていません。</target>
-        
-      </trans-unit>
-    </body>
-  </file>
-  <file datatype="plaintext" original="BitbucketPullRequestForm" source-language="en" target-language="ja">
-    <body>
-      <trans-unit id="$this.Text">
-        <source>Bitbucket Server</source>
-        <target>Bitbucketサーバ</target>
-        
-      </trans-unit>
-      <trans-unit id="_committed.Text">
-        <source>{0} committed
-{1}</source>
-        <target>{0}は{1}をコミットした</target>
-        
-      </trans-unit>
-      <trans-unit id="_error.Text">
-        <source>Error</source>
-        <target>エラー</target>
-        
-      </trans-unit>
-      <trans-unit id="_linkLabelToolTip.Text">
-        <source>Right-click to copy link</source>
-        <target>右クリックしてURLをコピー</target>
-        
-      </trans-unit>
-      <trans-unit id="_success.Text">
-        <source>Success</source>
-        <target>成功</target>
-        
-      </trans-unit>
-      <trans-unit id="btnApprove.Text">
-        <source>Approve</source>
-        <target>承認</target>
-        
-      </trans-unit>
-      <trans-unit id="btnCreate.Text">
-        <source>Create</source>
-        <target>作成</target>
-        
-      </trans-unit>
-      <trans-unit id="btnMerge.Text">
-        <source>Merge</source>
-        <target>マージ</target>
-        
-      </trans-unit>
-      <trans-unit id="groupBoxCreatePullRequest.Text">
-        <source>Pull Request Info</source>
-        <target>プルリクエストの情報</target>
-        
-      </trans-unit>
-      <trans-unit id="groupBoxInformation.Text">
-        <source>Information</source>
-        <target>情報</target>
-        
-      </trans-unit>
-      <trans-unit id="groupBoxPullRequestInfo.Text">
-        <source>Pull Request Info</source>
-        <target>プルリクエストの情報</target>
-        
-      </trans-unit>
-      <trans-unit id="groupBoxSource.Text">
-        <source>Source</source>
-        <target>ソース</target>
-        
-      </trans-unit>
-      <trans-unit id="groupBoxSourceRepoView.Text">
-        <source>Source</source>
-        <target>ソース</target>
-        
-      </trans-unit>
-      <trans-unit id="groupBoxTarget.Text">
-        <source>Target</source>
-        <target>対象</target>
-        
-      </trans-unit>
-      <trans-unit id="groupBoxTargetRepoView.Text">
-        <source>Target</source>
-        <target>対象</target>
-        
-      </trans-unit>
-      <trans-unit id="lblAuthor.Text">
-        <source>Author</source>
-        <target>作者</target>
-        
-      </trans-unit>
-      <trans-unit id="lblBranchView.Text">
-        <source>Branch</source>
-        <target>ブランチ</target>
-        
-      </trans-unit>
-      <trans-unit id="lblDescription.Text">
-        <source>Description</source>
-        <target>注釈</target>
-        
-      </trans-unit>
-      <trans-unit id="lblDescriptionView.Text">
-        <source>Description</source>
-        <target>注釈</target>
-        
-      </trans-unit>
-      <trans-unit id="lblRepositoryView.Text">
-        <source>Repository</source>
-        <target>リポジトリ</target>
-        
-      </trans-unit>
-      <trans-unit id="lblReviewerView.Text">
-        <source>Reviewer (approved)</source>
-        <target>レビュアー(承認済み)</target>
-        
-      </trans-unit>
-      <trans-unit id="lblSourceBranch.Text">
-        <source>Branch</source>
-        <target>ブランチ</target>
-        
-      </trans-unit>
-      <trans-unit id="lblSourceRepoView.Text">
-        <source>Repository</source>
-        <target>リポジトリ</target>
-        
-      </trans-unit>
-      <trans-unit id="lblSourceRepository.Text">
-        <source>Repository</source>
-        <target>リポジトリ</target>
-        
-      </trans-unit>
-      <trans-unit id="lblState.Text">
-        <source>State</source>
-        <target>状態</target>
-        
-      </trans-unit>
-      <trans-unit id="lblTargetBranch.Text">
-        <source>Branch</source>
-        <target>ブランチ</target>
-        
-      </trans-unit>
-      <trans-unit id="lblTargetRepoView.Text">
-        <source>Branch</source>
-        <target>ブランチ</target>
-        
-      </trans-unit>
-      <trans-unit id="lblTargetRepository.Text">
-        <source>Repository</source>
-        <target>リポジトリ</target>
-        
-      </trans-unit>
-      <trans-unit id="lblTitle.Text">
-        <source>Title</source>
-        <target>タイトル</target>
-        
-      </trans-unit>
-      <trans-unit id="lblTitleView.Text">
-        <source>Title</source>
-        <target>タイトル</target>
-        
-      </trans-unit>
-      <trans-unit id="tabCreate.Text">
-        <source>Create Pull Request</source>
-        <target>プルリクエストを作成</target>
-        
-      </trans-unit>
-      <trans-unit id="tabView.Text">
-        <source>View Pull Requests</source>
-        <target>プルリクエストを表示</target>
+        <target>実行する Git コマンドの引数</target>
         
       </trans-unit>
     </body>
@@ -316,7 +117,7 @@
       </trans-unit>
       <trans-unit id="Author.HeaderText">
         <source>Last author</source>
-        <target>最後の作者</target>
+        <target>直近の作者</target>
         
       </trans-unit>
       <trans-unit id="Cancel.Text">
@@ -331,12 +132,12 @@
       </trans-unit>
       <trans-unit id="IncludeRemoteBranches.Text">
         <source>Delete remote branches from</source>
-        <target>対象のリモートブランチを削除</target>
+        <target>対象のリモート ブランチを削除</target>
         
       </trans-unit>
       <trans-unit id="Message.HeaderText">
         <source>Last message</source>
-        <target>最後のメッセージ</target>
+        <target>最終メッセージ</target>
         
       </trans-unit>
       <trans-unit id="RefreshBtn.Text">
@@ -346,12 +147,12 @@
       </trans-unit>
       <trans-unit id="_areYouSureToDelete.Text">
         <source>Are you sure to delete {0} selected branches?</source>
-        <target>選択した{0}のブランチを本当に削除しますか?</target>
+        <target>選択した {0} のブランチを本当に削除しますか?</target>
         
       </trans-unit>
       <trans-unit id="_branchesSelected.Text">
         <source>{0}/{1} branches selected.</source>
-        <target>{0}/{1} ブランチ選択済み</target>
+        <target>{0}/{1} ブランチ選択済</target>
         
       </trans-unit>
       <trans-unit id="_cancel.Text">
@@ -360,13 +161,13 @@
         
       </trans-unit>
       <trans-unit id="_chooseBranchesToDelete.Text">
-        <source>Choose branches to delete. Only branches that are fully merged in '{0}' will be deleted.</source>
+        <source>Choose branches to delete. Only branches that are fully merged in &apos;{0}&apos; will be deleted.</source>
         <target>削除するブランチを選択してください。完全に「{0}」にマージされているブランチのみ削除されます。</target>
         
       </trans-unit>
       <trans-unit id="_dangerousAction.Text">
         <source>DANGEROUS ACTION!
-Branches will be deleted on the remote '{0}'. This can not be undone.
+Branches will be deleted on the remote &apos;{0}&apos;. This can not be undone.
 Are you sure you want to continue?</source>
         <target>危険な操作です!
 リモート「{0}」のブランチを削除しようとしています。
@@ -385,16 +186,16 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="_deletingUnmergedBranches.Text">
         <source>Deleting unmerged branches will result in dangling commits. Use with caution!</source>
-        <target>マージされていないブランチの削除は結果的に dangling コミットになります。注意してください。</target>
+        <target>マージされていないブランチを削除すると、遊離 (dangling) コミットになります。ご注意ください。</target>
         
       </trans-unit>
       <trans-unit id="_loading.Text">
         <source>Loading...</source>
-        <target>読込中...</target>
+        <target>読み込み中...</target>
         
       </trans-unit>
       <trans-unit id="_pressToSearch.Text">
-        <source>Press '{0}' to search for branches to delete.</source>
+        <source>Press &apos;{0}&apos; to search for branches to delete.</source>
         <target>「{0}」で削除したいブランチを検索</target>
         
       </trans-unit>
@@ -404,8 +205,17 @@ Are you sure you want to continue?</source>
         
       </trans-unit>
       <trans-unit id="_selectBranchesToDelete.Text">
-        <source>Select branches to delete using checkboxes in '{0}' column.</source>
+        <source>Select branches to delete using checkboxes in &apos;{0}&apos; column.</source>
         <target>「{0}」列のチェックボックスで削除するブランチを選択</target>
+        
+      </trans-unit>
+      <trans-unit id="_sessionRefsMayBeInUse.Text">
+        <source>{0} of them are agentic session refs.
+AI agents may still need these refs, e.g. for the checkpoints of an active session.
+Do not delete them while an agentic session is in progress.</source>
+        <target>そのうち {0} 件はエージェント セッションの参照です。
+AI エージェントは、アクティブなセッションのチェックポイントなどで、これらの参照を引き続き必要とする場合があります。
+エージェント セッションの進行中は、これらを削除しないでください。</target>
         
       </trans-unit>
       <trans-unit id="buttonSettings.Text">
@@ -415,17 +225,22 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="dateDataGridViewTextBoxColumn.HeaderText">
         <source>Last activity</source>
-        <target>最新のアクティビティ</target>
+        <target>最終アクティビティ</target>
+        
+      </trans-unit>
+      <trans-unit id="includeSessionRefs.Text">
+        <source>Include agentic session refs</source>
+        <target>エージェント セッションの参照を含める</target>
         
       </trans-unit>
       <trans-unit id="includeUnmergedBranches.Text">
         <source>Include unmerged branches</source>
-        <target>未マージのブランチを含む</target>
+        <target>未マージのブランチも削除対象に含める</target>
         
       </trans-unit>
       <trans-unit id="label1.Text">
         <source>Delete branches older than x days</source>
-        <target>x日以上前のブランチを削除</target>
+        <target>x 日以上前のブランチを削除</target>
         
       </trans-unit>
       <trans-unit id="label2.Text">
@@ -440,7 +255,7 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="regexDoesNotMatch.Text">
         <source>Does not match</source>
-        <target>マッチしません</target>
+        <target>正規表現に一致しないブランチを検索対象にする</target>
         
       </trans-unit>
       <trans-unit id="regexFilter.Text">
@@ -450,12 +265,12 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="useRegexCaseInsensitive.Text">
         <source>Case insensitive</source>
-        <target>大文字小文字を区別しない</target>
+        <target>大文字と小文字を区別しない</target>
         
       </trans-unit>
       <trans-unit id="useRegexFilter.Text">
         <source>Use regex to filter branches</source>
-        <target>ブランチのフィルタに正規表現を使用</target>
+        <target>ブランチの絞り込みに正規表現を使用</target>
         
       </trans-unit>
     </body>
@@ -469,12 +284,17 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="_daysOlderThan.Caption">
         <source>Delete obsolete branches older than (days)</source>
-        <target>(days)日以上前の不要なブランチを削除</target>
+        <target>x 日以上前の不要なブランチを削除</target>
         
       </trans-unit>
       <trans-unit id="_deleteRemoteBranchesFromFlag.Caption">
         <source>Delete obsolete branches from remote</source>
         <target>リモートから不要なブランチを削除</target>
+        
+      </trans-unit>
+      <trans-unit id="_includeSessionRefsFlag.Caption">
+        <source>Include agentic session refs</source>
+        <target>エージェント セッションの参照を含める</target>
         
       </trans-unit>
       <trans-unit id="_includeUnmergedBranchesFlag.Caption">
@@ -489,17 +309,17 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="_regexCaseInsensitiveFlag.Caption">
         <source>Is regex filter case insensitive?</source>
-        <target>正規表現フィルタの大文字小文字は区別されていませんか？</target>
+        <target>正規表現での絞り込みで大文字と小文字を区別しない</target>
         
       </trans-unit>
       <trans-unit id="_regexFilter.Caption">
         <source>Regex to filter branches to delete</source>
-        <target>削除するブランチをフィルタする正規表現</target>
+        <target>削除するブランチを絞り込む正規表現</target>
         
       </trans-unit>
       <trans-unit id="_regexInvertedFlag.Caption">
         <source>Search branches that does not match regex</source>
-        <target>正規表現に統一していないブランチを検索</target>
+        <target>正規表現に一致しないブランチを検索</target>
         
       </trans-unit>
       <trans-unit id="_remoteName.Caption">
@@ -509,7 +329,7 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="_useRegexToFilterBranchesFlag.Caption">
         <source>Use regex to filter branches to delete</source>
-        <target>削除するブランチのフィルタに正規表現を使用</target>
+        <target>削除するブランチの絞り込みに正規表現を使用</target>
         
       </trans-unit>
     </body>
@@ -518,7 +338,7 @@ Are you sure you want to continue?</source>
     <body>
       <trans-unit id="$this.Text">
         <source>Find large files</source>
-        <target>巨大なファイルを発見する</target>
+        <target>巨大なファイルを見つける</target>
         
       </trans-unit>
       <trans-unit id="Cancel.Text">
@@ -558,7 +378,7 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="label1.Text">
         <source>Reset local changes before deleting files. Choose files to delete. Force push for replacing data on remote repository.</source>
-        <target>ファイル削除前にローカルの変更をリセットします。削除するファイルを選択してください。リモートリポジトリのデータを入れ替える強制プッシュを行います。</target>
+        <target>ファイル削除前にローカルの変更をリセットします。削除するファイルを選択してください。リモート リポジトリのデータを入れ替える強制プッシュを行います。</target>
         
       </trans-unit>
       <trans-unit id="lastCommitDateDataGridViewTextBoxColumn.HeaderText">
@@ -587,12 +407,12 @@ Are you sure you want to continue?</source>
     <body>
       <trans-unit id="Description.Text">
         <source>Find large files</source>
-        <target>巨大なファイルを発見する</target>
+        <target>巨大なファイルを見つける</target>
         
       </trans-unit>
       <trans-unit id="_sizeLargeFile.Caption">
         <source>Find large files bigger than (Mb)</source>
-        <target>(Mb)より巨大なファイルを発見する</target>
+        <target>(MB) より巨大なファイルを見つける</target>
         
       </trans-unit>
     </body>
@@ -606,27 +426,27 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="CommitStatistics.Text">
         <source>Loading..</source>
-        <target>読込中...</target>
+        <target>読み込み中...</target>
         
       </trans-unit>
       <trans-unit id="LinesOfCodePerLanguageText.Text">
         <source>Loading...</source>
-        <target>読込中...</target>
+        <target>読み込み中...</target>
         
       </trans-unit>
       <trans-unit id="LinesOfCodePerTypeText.Text">
         <source>Loading...</source>
-        <target>読込中...</target>
+        <target>読み込み中...</target>
         
       </trans-unit>
       <trans-unit id="LoadingLabel.Text">
         <source>Loading...</source>
-        <target>読込中...</target>
+        <target>読み込み中...</target>
         
       </trans-unit>
       <trans-unit id="TestCodeText.Text">
         <source>Loading...</source>
-        <target>読込中...</target>
+        <target>読み込み中...</target>
         
       </trans-unit>
       <trans-unit id="TotalCommits.Text">
@@ -676,7 +496,7 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="_linesOfCodeInFiles.Text">
         <source>{0:N0} Lines of code in {1} files ({2:P1})</source>
-        <target>{0:N0} 行の {1}ファイルのコード ({2:P1})</target>
+        <target>{0:N0} 行の {1} ファイルのコード ({2:P1})</target>
         
       </trans-unit>
       <trans-unit id="_linesOfCodeP.Text">
@@ -686,22 +506,22 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="_linesOfDesignerFilesP.Text">
         <source>{0:N0} Lines in designer files ({1:P1})</source>
-        <target>{0:N0} 行はdesignerファイル ({1:P1})</target>
+        <target>{0:N0} 行のデザイナー ファイル ({1:P1})</target>
         
       </trans-unit>
       <trans-unit id="_linesOfProductionCodeP.Text">
         <source>{0:N0} Lines of production code ({1:P1})</source>
-        <target>{0:N0} 行のプロダクションコード ({1:P1})</target>
+        <target>{0:N0} 行のプロダクション コード ({1:P1})</target>
         
       </trans-unit>
       <trans-unit id="_linesOfTestCode.Text">
         <source>{0:N0} Lines of test code</source>
-        <target>{0:N0} 行のテストコード</target>
+        <target>{0:N0} 行のテスト コード</target>
         
       </trans-unit>
       <trans-unit id="_linesOfTestCodeP.Text">
         <source>{0:N0} Lines of test code ({1:P1})</source>
-        <target>{0:N0} 行のテストコード ({1:P1})</target>
+        <target>{0:N0} 行のテスト コード ({1:P1})</target>
         
       </trans-unit>
       <trans-unit id="tabPage1.Text">
@@ -721,7 +541,7 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="tabPage4.Text">
         <source>Lines of test code</source>
-        <target>テストコードの行数</target>
+        <target>テスト コードの行数</target>
         
       </trans-unit>
     </body>
@@ -735,7 +555,7 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="_authorCommits.Text">
         <source>{0} ({1} Commits, {2} Changed Lines)</source>
-        <target>{0} ({1}コミット、 {2} 変更行)</target>
+        <target>{0} ({1} コミット、{2} 変更行)</target>
         
       </trans-unit>
       <trans-unit id="cbIncludingSubmodules.Text">
@@ -746,144 +566,6 @@ Are you sure you want to continue?</source>
       <trans-unit id="lblAuthor.Text">
         <source>Author</source>
         <target>作者</target>
-        
-      </trans-unit>
-    </body>
-  </file>
-  <file datatype="plaintext" original="GitFlowForm" source-language="en" target-language="ja">
-    <body>
-      <trans-unit id="$this.Text">
-        <source>GitFlow</source>
-        <target>GitFlow</target>
-        
-      </trans-unit>
-      <trans-unit id="_gitFlowTooltip.Text">
-        <source>A good branch model for your project with Git...</source>
-        <target>Gitを使ったプロジェクトの良いブランチモデル...</target>
-        
-      </trans-unit>
-      <trans-unit id="_loading.Text">
-        <source>Loading...</source>
-        <target>読込中...</target>
-        
-      </trans-unit>
-      <trans-unit id="_noBranchExist.Text">
-        <source>No {0} branches exist.</source>
-        <target>{0}というブランチは存在しません。</target>
-        
-      </trans-unit>
-      <trans-unit id="btnClose.Text">
-        <source>Close</source>
-        <target>閉じる</target>
-        
-      </trans-unit>
-      <trans-unit id="btnCreateBranch.Text">
-        <source>Start!</source>
-        <target>開始</target>
-        
-      </trans-unit>
-      <trans-unit id="btnFinish.Text">
-        <source>Finish</source>
-        <target>完了</target>
-        
-      </trans-unit>
-      <trans-unit id="btnInit.Text">
-        <source>Init GitFlow</source>
-        <target>GitFlow を初期化</target>
-        
-      </trans-unit>
-      <trans-unit id="btnPublish.Text">
-        <source>Publish</source>
-        <target>発行</target>
-        
-      </trans-unit>
-      <trans-unit id="btnPull.Text">
-        <source>Pull</source>
-        <target>プル</target>
-        
-      </trans-unit>
-      <trans-unit id="cbBasedOn.Text">
-        <source>based on:</source>
-        <target>元:</target>
-        
-      </trans-unit>
-      <trans-unit id="cbPushAfterFinish.Text">
-        <source>Push after finish</source>
-        <target>完了後にプッシュ</target>
-        
-      </trans-unit>
-      <trans-unit id="cbSquash.Text">
-        <source>Squash</source>
-        <target>スカッシュ</target>
-        
-      </trans-unit>
-      <trans-unit id="gbManage.Text">
-        <source>Manage existing branches:</source>
-        <target>既存のブランチの管理:</target>
-        
-      </trans-unit>
-      <trans-unit id="gbStart.Text">
-        <source>Start branch:</source>
-        <target>ブランチの開始:</target>
-        
-      </trans-unit>
-      <trans-unit id="label1.Text">
-        <source>branch:</source>
-        <target>ブランチ:</target>
-        
-      </trans-unit>
-      <trans-unit id="label10.Text">
-        <source>Expected name:</source>
-        <target>期待される名前:</target>
-        
-      </trans-unit>
-      <trans-unit id="label2.Text">
-        <source>command:</source>
-        <target>コマンド:</target>
-        
-      </trans-unit>
-      <trans-unit id="label9.Text">
-        <source>Remote to pull from :</source>
-        <target>プル元のリモート:</target>
-        
-      </trans-unit>
-      <trans-unit id="lblCaptionHead.Text">
-        <source>HEAD:</source>
-        <target>HEAD:</target>
-        
-      </trans-unit>
-      <trans-unit id="lblHead.Text">
-        <source>ref/...</source>
-        <target>ref/...</target>
-        
-      </trans-unit>
-      <trans-unit id="lblPrefixName.Text">
-        <source>[prefix]/</source>
-        <target>[prefix]/</target>
-        
-      </trans-unit>
-      <trans-unit id="lnkGitFlow.Text">
-        <source>About GitFlow</source>
-        <target>GitFlowについて</target>
-        
-      </trans-unit>
-      <trans-unit id="lnkGitFlow.ttGitFlow">
-        <source>A good branch model for your project with Git...</source>
-        <target>Gitを使ったプロジェクトの良いブランチモデル...</target>
-        
-      </trans-unit>
-      <trans-unit id="panel3.Text">
-        <source>Result of git flow command run</source>
-        <target>git flowコマンドの実行結果</target>
-        
-      </trans-unit>
-    </body>
-  </file>
-  <file datatype="plaintext" original="GitFlowPlugin" source-language="en" target-language="ja">
-    <body>
-      <trans-unit id="Description.Text">
-        <source>GitFlow</source>
-        <target>GitFlow</target>
         
       </trans-unit>
     </body>
@@ -902,7 +584,7 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="PersonalAccessToken.Caption">
         <source>Personal Access Token</source>
-        <target>個人アクセストークン</target>
+        <target>個人アクセス トークン</target>
         
       </trans-unit>
       <trans-unit id="_error.Text">
@@ -912,27 +594,27 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="_generateToken.Text">
         <source>Generate a GitHub personal access token</source>
-        <target>GitHub個人アクセストークンを生成</target>
+        <target>GitHub 個人アクセス トークンを生成</target>
         
       </trans-unit>
       <trans-unit id="_issueCommitMessageHelperEnabled.Caption">
         <source>Enable commit message issue helper</source>
-        <target>コミット メッセージ課題ヘルパーを有効にする</target>
+        <target>コミット メッセージ課題チケット ヘルパーを有効にする</target>
         
       </trans-unit>
       <trans-unit id="_issueCommitMessageHelperMaxCount.Caption">
         <source>Maximum number of issues retrieved</source>
-        <target>取得する課題の最大数</target>
+        <target>取得する課題チケットの最大数</target>
         
       </trans-unit>
       <trans-unit id="_manageToken.Text">
         <source>Manage GitHub personal access token</source>
-        <target>GitHub個人アクセストークンを管理</target>
+        <target>GitHub 個人アクセス トークンを管理</target>
         
       </trans-unit>
       <trans-unit id="_noAssignedIssues.Text">
         <source>No assigned GitHub issues found</source>
-        <target>未割当ての GitHub 課題はありません</target>
+        <target>未割当ての GitHub 課題チケットはありません</target>
         
       </trans-unit>
       <trans-unit id="_noTokenError.Text">
@@ -942,7 +624,7 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="_noteRestartNeeded.Text">
         <source>Note: Git Extensions need to be restarted so that the token is taken into account.</source>
-        <target>注意: トークンが考慮されるようにするため、Git Extensionsを再起動する必要があります。</target>
+        <target>注意: トークンが考慮されるようにするため、Git Extensions を再起動する必要があります。</target>
         
       </trans-unit>
       <trans-unit id="_openLinkFailed.Text">
@@ -952,7 +634,7 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="_tokenAlreadyExist.Text">
         <source>You already have an personal access token. To get a new one, delete your old one in Plugins &gt; Plugin Settings first.</source>
-        <target>個人アクセストークンを取得済みです。新たに取得する場合は、まず古いトークンをプラグイン &gt; プラグイン設定 で削除してください。</target>
+        <target>個人アクセス トークンを取得済です。新たに取得する場合は、まず古いトークンをプラグイン &gt; プラグイン設定 で削除してください。</target>
         
       </trans-unit>
       <trans-unit id="_viewInWebSite.Text">
@@ -962,11 +644,40 @@ Are you sure you want to continue?</source>
       </trans-unit>
     </body>
   </file>
+  <file datatype="plaintext" original="GitHubActionsSettingsUserControl" source-language="en" target-language="ja">
+    <body>
+      <trans-unit id="lblApiToken.Text">
+        <source>API &amp;Token</source>
+        <target>API トークン(&amp;T)</target>
+        
+      </trans-unit>
+      <trans-unit id="lblApiUrl.Text">
+        <source>&amp;API URL</source>
+        <target>API URL(&amp;A)</target>
+        
+      </trans-unit>
+      <trans-unit id="lblOwner.Text">
+        <source>&amp;Owner</source>
+        <target>所有者(&amp;O)</target>
+        
+      </trans-unit>
+      <trans-unit id="lblRepository.Text">
+        <source>&amp;Repository</source>
+        <target>リポジトリ(&amp;R)</target>
+        
+      </trans-unit>
+      <trans-unit id="lnkTokenManagement.Text">
+        <source>Create a GitHub personal access token</source>
+        <target>GitHub 個人アクセス トークンを作成</target>
+        
+      </trans-unit>
+    </body>
+  </file>
   <file datatype="plaintext" original="GitImpactPlugin" source-language="en" target-language="ja">
     <body>
       <trans-unit id="Description.Text">
         <source>Impact Graph</source>
-        <target>インパクトグラフ</target>
+        <target>インパクト グラフ</target>
         
       </trans-unit>
     </body>
@@ -980,7 +691,7 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="GetProjectIdStatusText.Text">
         <source>Failed to obtain project from server. Try to specify valid API token or check instance URL</source>
-        <target>プロジェクトをサーバーから取得できませんでした。有効な API トークンを指定するか、インスタンスの URL を確認してみてください</target>
+        <target>プロジェクトをサーバーから取得できませんでした。有効な API トークンを指定するか、インスタンスの URL をご確認ください</target>
         
       </trans-unit>
       <trans-unit id="TokenManagementLink.Text">
@@ -1014,7 +725,7 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="_codeFiles.Caption">
         <source>Code files</source>
-        <target>コードファイル</target>
+        <target>コード ファイル</target>
         
       </trans-unit>
       <trans-unit id="_ignoreDirectories.Caption">
@@ -1038,31 +749,32 @@ Are you sure you want to continue?</source>
       </trans-unit>
       <trans-unit id="_bytesDownloaded.Text">
         <source>{0} bytes downloaded.</source>
-        <target>{0}バイトダウンロード済み</target>
+        <target>{0} バイト ダウンロード済</target>
         
       </trans-unit>
       <trans-unit id="_cannotFindGource.Text">
         <source>Cannot find Gource.
 Please download Gource and set the path in the plugins settings dialog.</source>
-        <target>Gourceを発見できません。Gourceをダウンロードし、プラグイン設定ダイアログからパスを設定してください。</target>
+        <target>Gource が見つかりません。
+Gource をダウンロードし、プラグイン設定ダイアログからパスを設定してください。</target>
         
       </trans-unit>
       <trans-unit id="_currentDirectoryIsNotValidGit.Text">
         <source>The current directory is not a valid git repository.
 
 Gource can be only be started from a valid git repository.</source>
-        <target>現在のディレクトリは有効なGitリポジトリではありません。
+        <target>現在のディレクトリは有効な Git リポジトリではありません。
 
-Gourceは有効なGitリポジトリからしか開始できません。</target>
+Gource は、有効な Git リポジトリからのみ起動できます。</target>
         
       </trans-unit>
       <trans-unit id="_doYouWantDownloadGource.Text">
         <source>There is no path to Gource configured.
 
 Do you want to automatically download Gource?</source>
-        <target>Gourceへのパスが設定されていません。
+        <target>Gource へのパスが設定されていません。
 
-自動的にGourceをダウンロードしますか？</target>
+自動的に Gource をダウンロードしますか?</target>
         
       </trans-unit>
       <trans-unit id="_download.Text">
@@ -1074,7 +786,7 @@ Do you want to automatically download Gource?</source>
         <source>Downloading failed.
 Please download Gource and set the path in the plugins settings dialog.</source>
         <target>ダウンロードに失敗しました。
-Gourceをダウンロードし、プラグイン設定ダイアログからパスを設定してください。</target>
+Gource をダウンロードし、プラグイン設定ダイアログからパスを設定してください。</target>
         
       </trans-unit>
       <trans-unit id="_gource.Text">
@@ -1089,22 +801,22 @@ Gourceをダウンロードし、プラグイン設定ダイアログからパ�
       </trans-unit>
       <trans-unit id="_gourceDownloadedAndUnzipped.Text">
         <source>Gource has been downloaded and unzipped.</source>
-        <target>Gourceがダウンロードされ、解凍されました。</target>
+        <target>Gource がダウンロードされ、展開されました。</target>
         
       </trans-unit>
       <trans-unit id="_gourcePath.Caption">
         <source>Path to Gource</source>
-        <target>Gourceのパス</target>
+        <target>Gource のパス</target>
         
       </trans-unit>
       <trans-unit id="_resetConfigPath.Text">
         <source>Cannot find Gource in the configured path: {0}.
 
 Do you want to reset the configured path?</source>
-        <target>構成されたパスにGourceが見つかりませんでした:
+        <target>設定されたパスに Gource が見つかりません:
 {0}
 
-パスをリセットしますか？</target>
+パスをリセットしますか?</target>
         
       </trans-unit>
     </body>
@@ -1138,7 +850,7 @@ Do you want to reset the configured path?</source>
       </trans-unit>
       <trans-unit id="label1.Text">
         <source>Path to Gource</source>
-        <target>Gourceのパス</target>
+        <target>Gource のパス</target>
         
       </trans-unit>
       <trans-unit id="label2.Text">
@@ -1148,12 +860,12 @@ Do you want to reset the configured path?</source>
       </trans-unit>
       <trans-unit id="linkLabel1.Text">
         <source>Gource project</source>
-        <target>Gourceプロジェクト</target>
+        <target>Gource プロジェクト</target>
         
       </trans-unit>
       <trans-unit id="linkLabel2.Text">
         <source>Gource command line</source>
-        <target>Gourceコマンドライン</target>
+        <target>Gource コマンド ライン</target>
         
       </trans-unit>
     </body>
@@ -1167,7 +879,7 @@ Do you want to reset the configured path?</source>
       </trans-unit>
       <trans-unit id="lblJenkinsServerUrl.Text">
         <source>Jenkins server URL</source>
-        <target>Jenkins サーバの URL</target>
+        <target>Jenkins サーバーの URL</target>
         
       </trans-unit>
       <trans-unit id="lblProjectName.Text">
@@ -1177,95 +889,11 @@ Do you want to reset the configured path?</source>
       </trans-unit>
     </body>
   </file>
-  <file datatype="plaintext" original="JiraCommitHintPlugin" source-language="en" target-language="ja">
-    <body>
-      <trans-unit id="Description.Text">
-        <source>Jira Commit Hint</source>
-        <target>Jiraコミットヒント</target>
-        
-      </trans-unit>
-      <trans-unit id="EmptyQueryResultCaption.Text">
-        <source>First Task Preview</source>
-        <target>最初のタスクのプレビュー</target>
-        
-      </trans-unit>
-      <trans-unit id="EmptyQueryResultMessage.Text">
-        <source>[Empty Jira Query Result]</source>
-        <target>[Jiraのクエリ結果がありません]</target>
-        
-      </trans-unit>
-      <trans-unit id="InvalidUrlCaption.Text">
-        <source>Invalid Jira url</source>
-        <target>無効なJira URL</target>
-        
-      </trans-unit>
-      <trans-unit id="InvalidUrlMessage.Text">
-        <source>A valid url is required to launch the Jira query helper</source>
-        <target>Jiraクエリヘルパーを起動するには、有効なURLが必要です</target>
-        
-      </trans-unit>
-      <trans-unit id="JiraFieldsLabel.Text">
-        <source>Jira fields</source>
-        <target>Jiraフィールド</target>
-        
-      </trans-unit>
-      <trans-unit id="JiraPluginConfigurationErrorText.Text">
-        <source>Jira plugin configuration incomplete!</source>
-        <target>Jira プラグインの構成が不完全です。</target>
-        
-      </trans-unit>
-      <trans-unit id="PreviewButtonText.Text">
-        <source>Preview</source>
-        <target>プレビュー</target>
-        
-      </trans-unit>
-      <trans-unit id="QueryHelperLinkText.Text">
-        <source>Open the query helper inside Jira</source>
-        <target>Jira内でクエリヘルパーを開く</target>
-        
-      </trans-unit>
-      <trans-unit id="QueryHelperOpenErrorText.Text">
-        <source>Unable to open Jira query helper</source>
-        <target>Jiraクエリヘルパーを開くことができません</target>
-        
-      </trans-unit>
-      <trans-unit id="_authTypeSettings.Caption">
-        <source>Auth type</source>
-        <target>認証の種類</target>
-        
-      </trans-unit>
-      <trans-unit id="_credentialsSettings.Caption">
-        <source>Jira credentials</source>
-        <target>Jira資格情報</target>
-        
-      </trans-unit>
-      <trans-unit id="_enabledSettings.Caption">
-        <source>Jira hint plugin enabled</source>
-        <target>Jiraヒントプラグインが有効</target>
-        
-      </trans-unit>
-      <trans-unit id="_jqlQuerySettings.Caption">
-        <source>JQL Query</source>
-        <target>JQLクエリ</target>
-        
-      </trans-unit>
-      <trans-unit id="_stringTemplateSetting.Caption">
-        <source>Message Template</source>
-        <target>メッセージテンプレート</target>
-        
-      </trans-unit>
-      <trans-unit id="_urlSettings.Caption">
-        <source>Jira URL</source>
-        <target>Jira URL</target>
-        
-      </trans-unit>
-    </body>
-  </file>
   <file datatype="plaintext" original="ProxySwitcherForm" source-language="en" target-language="ja">
     <body>
       <trans-unit id="$this.Text">
         <source>Proxy Switcher</source>
-        <target>プロキシスイッチャ</target>
+        <target>プロキシ スイッチャー</target>
         
       </trans-unit>
       <trans-unit id="ApplyGlobally_CheckBox.Text">
@@ -1275,12 +903,12 @@ Do you want to reset the configured path?</source>
       </trans-unit>
       <trans-unit id="GlobalHttpProxy_Label.Text">
         <source>Global http.proxy:</source>
-        <target>グローバルのhttp.proxy:</target>
+        <target>グローバルの http.proxy:</target>
         
       </trans-unit>
       <trans-unit id="LocalHttpProxy_Label.Text">
         <source>Local http.proxy:</source>
-        <target>ローカルのhttp.proxy:</target>
+        <target>ローカルの http.proxy:</target>
         
       </trans-unit>
       <trans-unit id="SetProxy_Button.Text">
@@ -1300,7 +928,7 @@ Do you want to reset the configured path?</source>
       </trans-unit>
       <trans-unit id="_pluginDescription.Text">
         <source>Proxy Switcher</source>
-        <target>プロキシスイッチャ</target>
+        <target>プロキシ スイッチャー</target>
         
       </trans-unit>
     </body>
@@ -1309,17 +937,17 @@ Do you want to reset the configured path?</source>
     <body>
       <trans-unit id="Description.Text">
         <source>Proxy Switcher</source>
-        <target>プロキシスイッチャ</target>
+        <target>プロキシ スイッチャー</target>
         
       </trans-unit>
       <trans-unit id="HttpProxy.Caption">
         <source>HTTP proxy</source>
-        <target>HTTPプロキシ</target>
+        <target>HTTP プロキシ</target>
         
       </trans-unit>
       <trans-unit id="HttpProxyPort.Caption">
         <source>HTTP proxy port</source>
-        <target>HTTPプロキシポート</target>
+        <target>HTTP プロキシ ポート</target>
         
       </trans-unit>
       <trans-unit id="Password.Caption">
@@ -1329,7 +957,7 @@ Do you want to reset the configured path?</source>
       </trans-unit>
       <trans-unit id="Username.Caption">
         <source>Username</source>
-        <target>ユーザ名</target>
+        <target>ユーザー名</target>
         
       </trans-unit>
     </body>
@@ -1338,42 +966,42 @@ Do you want to reset the configured path?</source>
     <body>
       <trans-unit id="$this.Text">
         <source>Release Notes Generator</source>
-        <target>リリースノートジェネレータ</target>
+        <target>リリース ノート ジェネレーター</target>
         
       </trans-unit>
       <trans-unit id="_caption.Text">
         <source>Invalid input</source>
-        <target>無効な入力</target>
+        <target>正しくない入力</target>
         
       </trans-unit>
       <trans-unit id="_commitLogFrom.Text">
-        <source>Commit log from '{0}' to '{1}' ({2}):</source>
-        <target>「{0}」から「{1}」へのコミットログ ({2}):</target>
+        <source>Commit log from &apos;{0}&apos; to &apos;{1}&apos; ({2}):</source>
+        <target>「{0}」から「{1}」へのコミット ログ ({2}):</target>
         
       </trans-unit>
       <trans-unit id="_fromCommitNotSpecified.Text">
-        <source>'From' commit must be specified</source>
+        <source>&apos;From&apos; commit must be specified</source>
         <target>「From」コミットは必ず指定する必要があります</target>
         
       </trans-unit>
       <trans-unit id="_toCommitNotSpecified.Text">
-        <source>'To' commit must be specified</source>
+        <source>&apos;To&apos; commit must be specified</source>
         <target>「To」コミットは必ず指定する必要があります</target>
         
       </trans-unit>
       <trans-unit id="buttonCopyAsHtml.Text">
         <source>as HTML table</source>
-        <target>HTMLテーブルとして</target>
+        <target>HTML テーブルとして</target>
         
       </trans-unit>
       <trans-unit id="buttonCopyAsTextTableSpace.Text">
         <source>as text table (spaces)</source>
-        <target>テキストテーブル(空白区切り)として</target>
+        <target>テキスト テーブル (空白区切り) として</target>
         
       </trans-unit>
       <trans-unit id="buttonCopyAsTextTableTab.Text">
         <source>as text table (tabs)</source>
-        <target>テキストテーブル(タブ区切り)として</target>
+        <target>テキスト テーブル (タブ区切り) として</target>
         
       </trans-unit>
       <trans-unit id="buttonCopyOrigOutput.Text">
@@ -1398,7 +1026,7 @@ Do you want to reset the configured path?</source>
       </trans-unit>
       <trans-unit id="label1.Text">
         <source>Commit expression &quot;To&quot; (including):</source>
-        <target>コミット表現「終点」(含む):</target>
+        <target>コミット表現「To」(含む):</target>
         
       </trans-unit>
       <trans-unit id="label10.Text">
@@ -1409,17 +1037,17 @@ Do you want to reset the configured path?</source>
       <trans-unit id="label11.Text">
         <source>Clipboard will contain HTML code (plain text) and HTML format
 which can be pasted to programs like MS Word or LibreOffice Writer.</source>
-        <target>クリップボードは HTML コード (プレーンテキスト) や HTML 形式を含んでおり、MS Word や LibreOffice Writer に貼り付けられます。</target>
+        <target>クリップボードは HTML コード (プレーン テキスト) や HTML 形式を含んでおり、MS Word や LibreOffice Writer に貼り付けられます。</target>
         
       </trans-unit>
       <trans-unit id="label2.Text">
         <source>Commit expression &quot;From&quot; (excluding):</source>
-        <target>コミット表現「始点」(含まず):</target>
+        <target>コミット表現「From」(含まず):</target>
         
       </trans-unit>
       <trans-unit id="label3.Text">
         <source>git log arguments:</source>
-        <target>gitログ引数:</target>
+        <target>git log の引数:</target>
         
       </trans-unit>
       <trans-unit id="label4.Text">
@@ -1440,7 +1068,7 @@ which can be pasted to programs like MS Word or LibreOffice Writer.</source>
       <trans-unit id="label7.Text">
         <source>(Commit expressions can be commit hashes,
 branch names, tag names)</source>
-        <target>(コミット表現はコミットハッシュ、
+        <target>(コミット表現はコミット ハッシュ、
 ブランチ名、タグ名があり得ます)</target>
         
       </trans-unit>
@@ -1465,7 +1093,7 @@ branch names, tag names)</source>
     <body>
       <trans-unit id="Description.Text">
         <source>Release Notes Generator</source>
-        <target>リリースノートジェネレータ</target>
+        <target>リリース ノート ジェネレーター</target>
         
       </trans-unit>
     </body>
@@ -1474,7 +1102,7 @@ branch names, tag names)</source>
     <body>
       <trans-unit id="ExtractLink.Text">
         <source>Extract data from a build result url copied in the clipboard</source>
-        <target>クリップボードにコピーされたビルド結果のURLからデータを抽出</target>
+        <target>クリップボードにコピーされたビルド結果の URL からデータを抽出</target>
         
       </trans-unit>
       <trans-unit id="TokenManagementLink.Text">
@@ -1488,28 +1116,28 @@ branch names, tag names)</source>
         
       </trans-unit>
       <trans-unit id="_failToExtractDataFromClipboardMessage.Text">
-        <source>The clipboard doesn't contain a valid build url.
+        <source>The clipboard doesn&apos;t contain a valid build url.
 
 Please copy the url of the build into the clipboard before retrying.
 (Should contain at least the &quot;buildId&quot; parameter)</source>
         <target>クリップボードには有効なビルド URL が含まれていません。
 
 リトライする前に、ビルドの URL をクリップボードにコピーしてください。
-(「buildId」パラメータは必須です)</target>
+(「buildId」パラメーターは必須です)</target>
         
       </trans-unit>
       <trans-unit id="_failToLoadBuildDefinitionInfoMessage.Text">
         <source>Error while trying to retrieve build definition information from url.
 
 Please ensure that the url is valid and that the API token has access to build and project information.</source>
-        <target>URLからビルド定義情報を取得しようとしたときにエラーが発生しました。
+        <target>URL からビルド定義情報を取得しようとしたときにエラーが発生しました。
 
-URLが有効であり、APIトークンがビルドおよびプロジェクト情報にアクセスできることを確認してください。</target>
+URL が有効であり、API トークンがビルドとプロジェクトの情報にアクセスできることをご確認ください。</target>
         
       </trans-unit>
       <trans-unit id="_infoNoApiTokenMessage.Text">
         <source>Unable to retrieve build definition information without API token. Field will be left blank.</source>
-        <target>APIトークンがないためビルド定義情報を取得できません。フィールドは空白のままになります。</target>
+        <target>API トークンがないためビルド定義情報を取得できません。フィールドは空白のままになります。</target>
         
       </trans-unit>
       <trans-unit id="label1.Text">
@@ -1525,16 +1153,16 @@ URLが有効であり、APIトークンがビルドおよびプロジェクト�
       </trans-unit>
       <trans-unit id="label4.Text">
         <source>You need to create a token with the following scopes:
- - 'Build (read)'
- - 'Project and team (read)'</source>
+ - &apos;Build (read)&apos;
+ - &apos;Project and team (read)&apos;</source>
         <target>以下のスコープでトークンを作成する必要があります:
- - 「ビルド(読み取り)」
- - 「プロジェクトとチーム(読み取り)」</target>
+ - 「ビルド (読み取り)」
+ - 「プロジェクトとチーム (読み取り)」</target>
         
       </trans-unit>
       <trans-unit id="labelRegexError.Text">
-        <source>The 'Build definition name' regular expression is not valid and won't be saved!</source>
-        <target>「ビルド定義名」の正規表現は無効なため保存されません。</target>
+        <source>The &apos;Build definition name&apos; regular expression is not valid and won&apos;t be saved!</source>
+        <target>[ビルド定義名] の正規表現は正しくないため保存されません。</target>
         
       </trans-unit>
     </body>
@@ -1543,45 +1171,45 @@ URLが有効であり、APIトークンがビルドおよびプロジェクト�
     <body>
       <trans-unit id="CheckBoxLogAsGuest.Text">
         <source>Log as guest to display the build report</source>
-        <target>ビルドのリポートを表示するためにゲストとして記録</target>
+        <target>ビルド レポートを表示するためにゲストとしてログイン</target>
         
       </trans-unit>
       <trans-unit id="_failToExtractDataFromClipboardCaption.Text">
         <source>Build url not valid</source>
-        <target>ビルドURLが正しくありません</target>
+        <target>ビルド URL が正しくありません</target>
         
       </trans-unit>
       <trans-unit id="_failToExtractDataFromClipboardMessage.Text">
-        <source>The clipboard doesn't contain a valid build url.
+        <source>The clipboard doesn&apos;t contain a valid build url.
 
 Please copy in the clipboard the url of the build before retrying.
 (Should contain at least the &quot;buildTypeId&quot; parameter)</source>
         <target>クリップボードには有効なビルド URL が含まれていません。
 
 リトライする前に、ビルドの URL をクリップボードにコピーしてください。
-(「buildTypeId」パラメータは必須です)</target>
+(「buildTypeId」パラメーターは必須です)</target>
         
       </trans-unit>
       <trans-unit id="_failToLoadProjectCaption.Text">
         <source>Error when loading the projects and build list</source>
-        <target>プロジェクトとビルド一覧を読み込む時にエラーが発生しました</target>
+        <target>プロジェクトとビルド リストを読み込む際にエラーが発生しました</target>
         
       </trans-unit>
       <trans-unit id="_failToLoadProjectMessage.Text">
         <source>Failed to load the projects and build list.
 Please verify the server url.</source>
-        <target>プロジェクト及びビルドリストの読み込みに失敗しました。
-サーバURLを確認してください。</target>
+        <target>プロジェクトとビルド リストの読み込みに失敗しました。
+サーバー URL をご確認ください。</target>
         
       </trans-unit>
       <trans-unit id="labelRegexError.Text">
-        <source>The &quot;Build Id Filter&quot; regular expression is not valid and won't be saved!</source>
-        <target>「ビルド ID フィルタ」の正規表現は無効なため保存されません。</target>
+        <source>The &quot;Build Id Filter&quot; regular expression is not valid and won&apos;t be saved!</source>
+        <target>[ビルド ID の絞り込み] の正規表現は正しくないため保存されません。</target>
         
       </trans-unit>
       <trans-unit id="lnkExtractDataFromBuildUrlCopiedInTheClipboard.Text">
         <source>Extract the data from the build url copied in the clipboard</source>
-        <target>クリップボードにコピーされたビルドURLからデータを抽出</target>
+        <target>クリップボードにコピーされたビルド URL からデータを抽出</target>
         
       </trans-unit>
     </body>

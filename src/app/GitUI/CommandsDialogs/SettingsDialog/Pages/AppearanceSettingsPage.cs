@@ -76,8 +76,8 @@ public partial class AppearanceSettingsPage : SettingsPageWithHeader
         _NO_TRANSLATE_DaysToCacheImages.Value = AppSettings.AvatarImageCacheDays;
         ShowAuthorAvatarInCommitInfo.Checked = AppSettings.ShowAuthorAvatarInCommitInfo;
         ShowAuthorAvatarInCommitGraph.Checked = AppSettings.ShowAuthorAvatarColumn;
-        AvatarProvider.SelectedValue = AppSettings.AvatarProvider;
-        _NO_TRANSLATE_NoImageService.SelectedValue = AppSettings.AvatarFallbackType;
+        AvatarProvider.SelectedValue = AppSettings.AvatarProvider.Value;
+        _NO_TRANSLATE_NoImageService.SelectedValue = AppSettings.AvatarFallbackType.Value;
         txtCustomAvatarTemplate.Text = AppSettings.CustomAvatarTemplate;
         ManageAvatarOptionsDisplay();
 
@@ -94,7 +94,7 @@ public partial class AppearanceSettingsPage : SettingsPageWithHeader
         }
         else
         {
-            string dictionaryFile = string.Concat(Path.Combine(AppSettings.GetDictionaryDir(), AppSettings.Dictionary), ".dic");
+            string dictionaryFile = string.Concat(Path.Join(AppSettings.GetDictionaryDir(), AppSettings.Dictionary), ".dic");
             if (File.Exists(dictionaryFile))
             {
                 Dictionary.Items.Add(AppSettings.Dictionary);
@@ -123,36 +123,42 @@ public partial class AppearanceSettingsPage : SettingsPageWithHeader
 
     protected override void PageToSettings()
     {
-        AppSettings.RelativeDate = chkShowRelativeDate.Checked;
-        AppSettings.ShowRepoCurrentBranch = chkShowRepoCurrentBranch.Checked;
+        AppSettings.RelativeDate.Value = chkShowRelativeDate.Checked;
+        AppSettings.ShowRepoCurrentBranch.Value = chkShowRepoCurrentBranch.Checked;
         AppSettings.ShowCurrentBranchInVisualStudio = chkShowCurrentBranchInVisualStudio.Checked;
-        AppSettings.EnableAutoScale = chkEnableAutoScale.Checked;
-        AppSettings.TruncatePathMethod = GetTruncatePathMethodString(truncatePathMethod.SelectedIndex);
+        AppSettings.EnableAutoScale.Value = chkEnableAutoScale.Checked;
+        AppSettings.TruncatePathMethod.Value = GetTruncatePathMethodString(truncatePathMethod.SelectedIndex);
 
         bool shouldClearCache =
-            AppSettings.AvatarProvider != (AvatarProvider)AvatarProvider.SelectedValue
-            || AppSettings.AvatarFallbackType != (AvatarFallbackType)_NO_TRANSLATE_NoImageService.SelectedValue
+            AppSettings.AvatarProvider != (AvatarProvider)AvatarProvider.SelectedValue!
+            || AppSettings.AvatarFallbackType != (AvatarFallbackType)_NO_TRANSLATE_NoImageService.SelectedValue!
             || AppSettings.CustomAvatarTemplate != txtCustomAvatarTemplate.Text;
 
-        AppSettings.ShowAuthorAvatarColumn = ShowAuthorAvatarInCommitGraph.Checked;
-        AppSettings.ShowAuthorAvatarInCommitInfo = ShowAuthorAvatarInCommitInfo.Checked;
-        AppSettings.AvatarImageCacheDays = (int)_NO_TRANSLATE_DaysToCacheImages.Value;
-        AppSettings.CustomAvatarTemplate = txtCustomAvatarTemplate.Text;
+        AppSettings.ShowAuthorAvatarColumn.Value = ShowAuthorAvatarInCommitGraph.Checked;
+        AppSettings.ShowAuthorAvatarInCommitInfo.Value = ShowAuthorAvatarInCommitInfo.Checked;
+        AppSettings.AvatarImageCacheDays.Value = (int)_NO_TRANSLATE_DaysToCacheImages.Value;
+        AppSettings.CustomAvatarTemplate.Value = txtCustomAvatarTemplate.Text;
 
-        AppSettings.Translation = Language.Text;
+        AppSettings.Translation.Value = Language.Text;
         ResourceManager.TranslatedStrings.Reinitialize();
         TranslatedStrings.Reinitialize();
 
-        AppSettings.AvatarProvider = (AvatarProvider)AvatarProvider.SelectedValue;
+        AppSettings.AvatarProvider.Value = (AvatarProvider)AvatarProvider.SelectedValue;
 
         if (_NO_TRANSLATE_NoImageService.SelectedValue is AvatarFallbackType imageType)
         {
-            AppSettings.AvatarFallbackType = imageType;
+            AppSettings.AvatarFallbackType.Value = imageType;
         }
 
         if (shouldClearCache)
         {
-            new AvatarControl().ClearCache();
+            // Clear the cache directly instead of through a throwaway control, which would never be
+            // disposed and would keep listening to the cache
+            ThreadHelper.FileAndForget(async () =>
+                {
+                    AvatarService.UpdateAvatarProvider();
+                    await AvatarService.CacheCleaner.ClearCacheAsync();
+                });
         }
 
         AppSettings.Dictionary = Dictionary.SelectedIndex == 0 ? "none" : Dictionary.Text;
@@ -189,7 +195,7 @@ public partial class AppearanceSettingsPage : SettingsPageWithHeader
         }
         catch
         {
-            MessageBox.Show(this, string.Format(_noDictFilesFound.Text, AppSettings.GetDictionaryDir()), TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBoxes.Show(this, string.Format(_noDictFilesFound.Text, AppSettings.GetDictionaryDir()), TranslatedStrings.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -221,13 +227,13 @@ public partial class AppearanceSettingsPage : SettingsPageWithHeader
 
     private void ManageAvatarOptionsDisplay()
     {
-        bool showCustomTemplate = (AvatarProvider)AvatarProvider.SelectedValue == GitCommands.AvatarProvider.Custom;
+        bool showCustomTemplate = (AvatarProvider)AvatarProvider.SelectedValue! == GitCommands.AvatarProvider.Custom;
 
         lblCustomAvatarTemplate.Visible = showCustomTemplate;
         txtCustomAvatarTemplate.Visible = showCustomTemplate;
     }
 
-    private class ComboBoxItem<T>
+    private sealed class ComboBoxItem<T>
     {
         public string Text { get; }
         public T Value { get; }

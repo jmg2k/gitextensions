@@ -1,7 +1,8 @@
-﻿using System.Collections.Frozen;
+﻿using System.Buffers;
+using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
-using System.Security;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using GitCommands.Config;
@@ -10,7 +11,6 @@ using GitCommands.Git.Extensions;
 using GitCommands.Patches;
 using GitCommands.Remotes;
 using GitCommands.Settings;
-using GitCommands.Utils;
 using GitExtensions.Extensibility;
 using GitExtensions.Extensibility.Configurations;
 using GitExtensions.Extensibility.Git;
@@ -31,6 +31,7 @@ public sealed partial class GitModule : IGitModule
     private const string GitError = "Git Error";
 
     private static readonly Encoding _defaultEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+    private static readonly SearchValues<char> _spaceAndTabSearchValues = SearchValues.Create(' ', '\t');
 
     // the amount of lines we must skip in order to get to an annotated tag's message when doing git cat-file -p <tag_name>
     private static readonly int StandardCatFileTagHeaderLength = 5;
@@ -42,10 +43,11 @@ public sealed partial class GitModule : IGitModule
     private readonly IGitExecutor _executor;
     private readonly Lock _lock = new();
     private readonly IIndexLockManager _indexLockManager;
-    private readonly IGitTreeParser _gitTreeParser = new GitTreeParser();
+    private static readonly GitTreeParser _gitTreeParser = new();
     private readonly IRevisionDiffProvider _revisionDiffProvider = new RevisionDiffProvider();
     private readonly GetAllChangedFilesOutputParser _getAllChangedFilesOutputParser;
     private FrozenDictionary<string, Color>? _remoteColors;
+    private int _remoteColorsVersion;
 
     // Parse lines of format:
     //
@@ -65,6 +67,10 @@ public sealed partial class GitModule : IGitModule
 
     [GeneratedRegex(@"(\\(?<octal>[0-7]{3}))+", RegexOptions.ExplicitCapture)]
     private static partial Regex EscapedOctalCodePointRegex { get; }
+
+    // The executable (possibly quoted) directly followed by the subcommand, as git starts the daemon.
+    [GeneratedRegex(@"^\s*(""[^""]*""|\S+)\s+fsmonitor--daemon(\s|$)", RegexOptions.ExplicitCapture)]
+    private static partial Regex GitFsMonitorDaemonCommandLineRegex { get; }
 
     [GeneratedRegex(@"^(?<code>[\-+U ])(?<sha>[0-9a-f]{40}) (?<path>.+) \((?<branch>.+)\)$", RegexOptions.ExplicitCapture)]
     private static partial Regex ShaRegex { get; }
@@ -100,11 +106,11 @@ public sealed partial class GitModule : IGitModule
             string currentPath = WorkingDir.RemoveTrailingPathSeparator();
 
             // Try to find an ancestor path that contains a .gitmodules file and is a valid work dir
-            string superprojectPath = PathUtil.FindAncestors(currentPath).FirstOrDefault(HasGitModulesFile);
+            string? superprojectPath = PathUtil.FindAncestors(currentPath).FirstOrDefault(HasGitModulesFile);
 
             // If we didn't find it, but there's a .git file in the current folder, look for a gitdir:
             // line in that file that points to the location of the .git folder
-            string gitDir = Path.Combine(WorkingDir, ".git");
+            string gitDir = Path.Join(WorkingDir, ".git");
             if (superprojectPath is null && File.Exists(gitDir))
             {
                 IEnumerable<string> lines;
@@ -147,7 +153,7 @@ public sealed partial class GitModule : IGitModule
             }
 
             string submodulePath = currentPath[superprojectPath.Length..].ToPosixPath();
-            ConfigFile configFile = new(Path.Combine(superprojectPath, ".gitmodules"));
+            ConfigFile configFile = new(Path.Join(superprojectPath, ".gitmodules"));
 
             foreach (IConfigSection configSection in configFile.ConfigSections)
             {
@@ -162,7 +168,7 @@ public sealed partial class GitModule : IGitModule
             return (null, submodulePath);
 
             static bool HasGitModulesFile(string path)
-                => File.Exists(Path.Combine(path, ".gitmodules")) && IsValidGitWorkingDir(path);
+                => File.Exists(Path.Join(path, ".gitmodules")) && IsValidGitWorkingDir(path);
         }
     }
 
@@ -177,15 +183,7 @@ public sealed partial class GitModule : IGitModule
 
     public IGitCommandRunner GitCommandRunner => _executor.GitCommandRunner;
 
-    public string GetSelectedBranch(bool emptyIfDetached = false) => _executor.GetSelectedBranch(emptyIfDetached);
-
-    public IExecutable GitWindowsExecutable => _executor.GitWindowsExecutable;
-
-    public IGitCommandRunner GitWindowsCommandRunner => _executor.GitWindowsCommandRunner;
-
-    public string WslDistro => _executor.WslDistro;
-
-    public string GetGitDirectory() => _executor.GetGitDirectory();
+    public string GetSelectedBranch(bool emptyIfDetached = false) => Commands.GetSelectedBranch(_executor, emptyIfDetached);
 
     /// <summary>
     ///  Gets the system encoding.
@@ -330,7 +328,7 @@ public sealed partial class GitModule : IGitModule
         string dirPath = dir.EnsureTrailingPathSeparator();
         string path = dirPath + ".git";
 
-        if (Directory.Exists(path) || File.Exists(path))
+        if (File.Exists(path) || (Directory.Exists(path) && File.Exists(Path.Join(path, "HEAD"))))
         {
             return true;
         }
@@ -486,7 +484,7 @@ public sealed partial class GitModule : IGitModule
     /// </summary>
     public static string? TryFindGitWorkingDir(string? startDir)
     {
-        string dir = startDir?.Trim();
+        string? dir = startDir?.Trim();
 
         while (!string.IsNullOrWhiteSpace(dir))
         {
@@ -529,9 +527,8 @@ public sealed partial class GitModule : IGitModule
         return result.ExitedSuccessfully && !string.IsNullOrEmpty(result.StandardOutput);
     }
 
-    public bool HandleConflictSelectSide(string fileName, string side)
+    public bool HandleConflictSelectSide(string fileName, string side, out string errorMessage)
     {
-        Directory.SetCurrentDirectory(WorkingDir);
         GitArgumentBuilder args = new("checkout-index")
         {
             "-f",
@@ -539,10 +536,11 @@ public sealed partial class GitModule : IGitModule
             "--",
             fileName.ToPosixPath().QuoteNE()
         };
-        string output = GitExecutable.GetOutput(args);
 
-        if (!string.IsNullOrEmpty(output))
+        ExecutionResult result = GitExecutable.Execute(args, throwOnErrorExit: false);
+        if (IsConflictSelectSideFailure(result))
         {
+            errorMessage = FormatConflictSelectSideError(result);
             return false;
         }
 
@@ -551,14 +549,26 @@ public sealed partial class GitModule : IGitModule
             "--",
             fileName.ToPosixPath().QuoteNE()
         };
-        output = GitExecutable.GetOutput(args);
-        return string.IsNullOrEmpty(output);
+        result = GitExecutable.Execute(args, throwOnErrorExit: false);
+        if (IsConflictSelectSideFailure(result))
+        {
+            errorMessage = FormatConflictSelectSideError(result);
+            return false;
+        }
+
+        errorMessage = string.Empty;
+        return true;
+
+        static string FormatConflictSelectSideError(ExecutionResult result)
+            => $"{result.ExitCodeDisplay}: {result.AllOutput.Trim()}";
+
+        // Both commands are silent on success, so any stdout is treated as a failure, too.
+        static bool IsConflictSelectSideFailure(ExecutionResult result)
+            => !result.ExitedSuccessfully || !string.IsNullOrEmpty(result.StandardOutput);
     }
 
     public bool HandleConflictsSaveSide(string fileName, string saveAsFileName, string side)
     {
-        Directory.SetCurrentDirectory(WorkingDir);
-
         GitArgumentBuilder args = new("checkout-index")
         {
             $"--stage={GetSide(side)}",
@@ -585,7 +595,8 @@ public sealed partial class GitModule : IGitModule
             return false;
         }
 
-        string temporaryFileName = splitResult[0].Trim();
+        // checkout-index --temp writes the file to, and reports it relative to, the working directory
+        string temporaryFileName = Path.Combine(WorkingDir, splitResult[0].Trim());
 
         if (!File.Exists(temporaryFileName))
         {
@@ -622,7 +633,7 @@ public sealed partial class GitModule : IGitModule
 
     public async Task SaveBlobAsAsync(string saveAs, string blob, CancellationToken cancellationToken)
     {
-        using MemoryStream blobStream = await GetFileStreamAsync(blob, cancellationToken);
+        using MemoryStream? blobStream = await GetFileStreamAsync(blob, cancellationToken);
         if (blobStream is null)
         {
             return;
@@ -663,16 +674,17 @@ public sealed partial class GitModule : IGitModule
 
     public (string? BaseFile, string? LocalFile, string? RemoteFile) CheckoutConflictedFiles(ConflictData unmergedData)
     {
-        Directory.SetCurrentDirectory(WorkingDir);
-
-        string baseFile = CheckoutPart(1, unmergedData.Filename + ".BASE", unmergedData.Base.Filename);
-        string localFile = CheckoutPart(2, unmergedData.Filename + ".LOCAL", unmergedData.Local.Filename);
-        string remoteFile = CheckoutPart(3, unmergedData.Filename + ".REMOTE", unmergedData.Remote.Filename);
+        int processId = Environment.ProcessId;
+        string? baseFile = CheckoutPart(1, "BASE", unmergedData.Base.Filename);
+        string? localFile = CheckoutPart(2, "LOCAL", unmergedData.Local.Filename);
+        string? remoteFile = CheckoutPart(3, "REMOTE", unmergedData.Remote.Filename);
 
         return (baseFile, localFile, remoteFile);
 
-        string? CheckoutPart(int part, string fileName, string? unmerged)
+        string? CheckoutPart(int part, string side, string? unmerged)
         {
+            string fileName = Path.Combine(WorkingDir, GetConflictPartFileName(unmergedData.Filename, side, processId));
+
             if (unmerged is not null)
             {
                 GitArgumentBuilder args = new("checkout-index")
@@ -688,7 +700,7 @@ public sealed partial class GitModule : IGitModule
 
                 string tempFile = Path.Combine(WorkingDir, output.SubstringUntil('\t'));
 
-                fileName = FindAvailableFileName(Path.Combine(WorkingDir, fileName));
+                fileName = FindAvailableFileName(fileName);
 
                 try
                 {
@@ -705,20 +717,37 @@ public sealed partial class GitModule : IGitModule
             return File.Exists(fileName) ? fileName : null;
         }
 
-        string FindAvailableFileName(string basePath)
+        static string FindAvailableFileName(string basePath) => GetAvailableFileName(basePath, File.Exists);
+    }
+
+    /// <summary>
+    ///  Gets the name of the temporary file holding one side of a conflicted file.
+    /// </summary>
+    /// <remarks>
+    ///  Uses the same scheme as git-mergetool ("folder/file_LOCAL_1234.ext"):
+    ///  the extension is kept at the end so that merge tools recognize the file type.
+    /// </remarks>
+    private static string GetConflictPartFileName(string fileName, string side, int processId)
+    {
+        string extension = Path.GetExtension(fileName);
+        return $"{fileName[..^extension.Length]}_{side}_{processId}{extension}";
+    }
+
+    /// <summary>
+    ///  If necessary, inserts an index before the extension of the path until the file does not exist.
+    /// </summary>
+    private static string GetAvailableFileName(string basePath, Func<string, bool> fileExists)
+    {
+        string extension = Path.GetExtension(basePath);
+        string stem = basePath[..^extension.Length];
+        string test = basePath;
+
+        for (int index = 1; fileExists(test) && index < 50; index++)
         {
-            // If necessary, append an index to the base path until the file does not exist
-            int index = 1;
-            string test = basePath;
-
-            while (File.Exists(test) && index < 50)
-            {
-                test = basePath + index;
-                index++;
-            }
-
-            return test;
+            test = $"{stem}_{index}{extension}";
         }
+
+        return test;
     }
 
     public async Task<ConflictData> GetConflictAsync(string? filename)
@@ -743,27 +772,27 @@ public sealed partial class GitModule : IGitModule
         ExecutionResult result = await GitExecutable.ExecuteAsync(args, throwOnErrorExit: false).ConfigureAwait(false);
         string[] unmerged = result.StandardOutput.Split(Delimiters.NullAndLineFeed, StringSplitOptions.RemoveEmptyEntries);
 
-        ConflictedFileData[] item = new ConflictedFileData[3];
+        InlineArray3<ConflictedFileData> item = new();
 
         string? prevItemName = null;
 
         foreach (string line in unmerged)
         {
-            int findSecondWhitespace = line.IndexOfAny([' ', '\t']);
-            string fileStage = findSecondWhitespace >= 0 ? line[findSecondWhitespace..].Trim() : "";
+            int findSecondWhitespace = line.IndexOfAny(_spaceAndTabSearchValues);
+            ReadOnlySpan<char> fileStage = findSecondWhitespace >= 0 ? line.AsSpan(findSecondWhitespace).Trim() : "";
 
-            findSecondWhitespace = fileStage.IndexOfAny([' ', '\t']);
+            findSecondWhitespace = fileStage.IndexOfAny(_spaceAndTabSearchValues);
 
-            string hash = findSecondWhitespace >= 0 ? fileStage[..findSecondWhitespace].Trim() : "";
+            ReadOnlySpan<char> hash = findSecondWhitespace >= 0 ? fileStage[..findSecondWhitespace].Trim() : "";
             fileStage = findSecondWhitespace >= 0 ? fileStage[findSecondWhitespace..].Trim() : "";
 
-            if (fileStage.Length > 2 && int.TryParse(fileStage[0].ToString(), out int stage) && stage is (>= 1 and <= 3))
+            if (fileStage.Length > 2 && int.TryParse(fileStage[..1], out int stage) && stage is (>= 1 and <= 3))
             {
-                string itemName = fileStage[2..];
+                string itemName = new(fileStage[2..]);
                 if (prevItemName != itemName && prevItemName is not null)
                 {
                     list.Add(new ConflictData(item[0], item[1], item[2]));
-                    item = new ConflictedFileData[3];
+                    item = new InlineArray3<ConflictedFileData>();
                 }
 
                 item[stage - 1] = new ConflictedFileData(ObjectId.Parse(hash), itemName);
@@ -895,7 +924,7 @@ public sealed partial class GitModule : IGitModule
 
     public void RunGitK()
     {
-        if (EnvUtils.RunningOnUnix())
+        if (!OperatingSystem.IsWindows())
         {
             new Executable("gitk", WorkingDir).Start(createWindow: true);
         }
@@ -915,7 +944,7 @@ public sealed partial class GitModule : IGitModule
     public void RunGui()
     {
         ArgumentBuilder args;
-        if (EnvUtils.RunningOnUnix())
+        if (!OperatingSystem.IsWindows())
         {
             args = new GitArgumentBuilder("gui");
             _ = GitExecutable.Start(args, createWindow: true);
@@ -934,6 +963,14 @@ public sealed partial class GitModule : IGitModule
 
     public void RunMergeTool(string? fileName = "", string? customTool = null)
     {
+        ThreadHelper.JoinableTaskFactory.Run(() => RunMergeToolAsync(fileName, customTool));
+    }
+
+    // TODO: Replace RunMergeTool with RunMergeToolAsync in all usages.
+    private async Task RunMergeToolAsync(string? fileName, string? customTool)
+    {
+        await TaskScheduler.Default;
+
         // Use Windows Git if custom tool is selected as the list is native to the application.
         bool isWindowsGit = !string.IsNullOrWhiteSpace(customTool);
         string gui = (isWindowsGit ? Git.GitVersion.Current : GitVersion).SupportGuiMergeTool ? "--gui" : string.Empty;
@@ -945,7 +982,7 @@ public sealed partial class GitModule : IGitModule
         };
 
         using IProcess process = (isWindowsGit ? _executor.GitWindowsExecutable : GitExecutable).Start(args, createWindow: true, throwOnErrorExit: false);
-        process.WaitForExit();
+        await process.WaitForExitAsync();
     }
 
     public string Init(bool bare, bool shared)
@@ -969,9 +1006,9 @@ public sealed partial class GitModule : IGitModule
         return GetParents(objectId).Count > 1;
     }
 
-    public GitRevision GetRevision(ObjectId? objectId = null, bool shortFormat = false, bool loadRefs = false)
+    public GitRevision GetRevision(ObjectId objectId = default, bool shortFormat = false, bool loadRefs = false)
     {
-        GitRevision revision = new RevisionReader(this, allBodies: true).GetRevision(objectId?.ToString(), hasNotes: !shortFormat, throwOnError: true, cancellationToken: default)!;
+        GitRevision revision = new RevisionReader(this, allBodies: true).GetRevision(objectId.IsZero ? null! : objectId.ToString(), hasNotes: !shortFormat, throwOnError: true, cancellationToken: default)!;
 
         if (loadRefs)
         {
@@ -995,11 +1032,10 @@ public sealed partial class GitModule : IGitModule
         {
             $"{objectId}^@".Quote()
         };
-        return GitExecutable.Execute(args, cache: GitCommandCache)
+        return Array.ConvertAll(GitExecutable.Execute(args, cache: GitCommandCache)
             .StandardOutput
-            .Split(Delimiters.NullAndLineFeed, StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => ObjectId.Parse(line))
-            .ToList();
+            .Split(Delimiters.NullAndLineFeed, StringSplitOptions.RemoveEmptyEntries),
+            id => ObjectId.Parse(id));
     }
 
     public IReadOnlyList<GitRevision> GetParentRevisions(ObjectId objectId)
@@ -1049,19 +1085,12 @@ public sealed partial class GitModule : IGitModule
 
     /// <summary>
     /// Gets the commit ID of the currently checked out commit.
-    /// If the repo is bare, has no commits, detached head or is corrupt, <c>null</c> is returned.
+    /// If the repo is bare, has no commits, detached head or is corrupt, a zero <see cref="ObjectId"/> is returned.
     /// </summary>
-    public ObjectId? GetCurrentCheckout()
-    {
-        GitArgumentBuilder args = new("rev-parse") { "HEAD" };
-        ExecutionResult result = GitExecutable.Execute(args, throwOnErrorExit: false);
+    public ObjectId GetCurrentCheckout()
+        => GitExecutable.GetCurrentCheckout();
 
-        return result.ExitedSuccessfully && ObjectId.TryParse(result.StandardOutput, offset: 0, out ObjectId? objectId)
-            ? objectId
-            : null;
-    }
-
-    public bool TryResolvePartialCommitId(string objectIdPrefix, [NotNullWhen(returnValue: true)] out ObjectId? objectId)
+    public bool TryResolvePartialCommitId(string objectIdPrefix, out ObjectId objectId)
     {
         // If the prefix is already a full SHA1 then return immediately without invoking a git process.
         if (ObjectId.TryParse(objectIdPrefix, out objectId))
@@ -1076,7 +1105,7 @@ public sealed partial class GitModule : IGitModule
             $"{objectIdPrefix}^{{commit}}".Quote()
         };
         ExecutionResult result = GitExecutable.Execute(args, throwOnErrorExit: false);
-        string output = result.StandardOutput.Trim();
+        ReadOnlySpan<char> output = result.StandardOutput.AsSpan().Trim();
 
         if (output.StartsWith(objectIdPrefix) && ObjectId.TryParse(output, out objectId))
         {
@@ -1087,11 +1116,11 @@ public sealed partial class GitModule : IGitModule
         return false;
     }
 
-    public async Task<(char Code, ObjectId? CommitId)> GetSuperprojectCurrentCheckoutAsync()
+    public async Task<(char Code, ObjectId CommitId)> GetSuperprojectCurrentCheckoutAsync()
     {
         if (string.IsNullOrEmpty(SuperprojectModule?.WorkingDir))
         {
-            return (' ', null);
+            return (' ', default);
         }
 
         GitArgumentBuilder args = new("submodule")
@@ -1105,7 +1134,7 @@ public sealed partial class GitModule : IGitModule
 
         if (lines.Length == 0)
         {
-            return (' ', null);
+            return (' ', default);
         }
 
         string submodule = lines[0];
@@ -1113,7 +1142,7 @@ public sealed partial class GitModule : IGitModule
         if (submodule.Length < ObjectId.Sha1CharCount + 3
             || !ObjectId.TryParse(submodule, 1, out ObjectId commitId))
         {
-            return (' ', null);
+            return (' ', default);
         }
 
         return (submodule[0], commitId);
@@ -1171,7 +1200,7 @@ public sealed partial class GitModule : IGitModule
         return new GitModule(_executorProvider, GetSubmoduleFullPath(localPath));
     }
 
-    IGitModule IGitModule.GetSubmodule(string submoduleName)
+    IGitModule IGitModule.GetSubmodule(string? submoduleName)
     {
         return GetSubmodule(submoduleName);
     }
@@ -1195,7 +1224,16 @@ public sealed partial class GitModule : IGitModule
         }
 
         GitArgumentBuilder args = new("submodule") { "status" };
-        ExecutionResult result = GitExecutable.Execute(args);
+
+        // `git submodule status` fails if .gitmodules does not map a gitlink recorded in the index,
+        // e.g. when an entry lacks its "path" key. Do not let the dialog crash then, but still report
+        // the well-configured submodules git listed before it failed. The others are only traced.
+        ExecutionResult result = GitExecutable.Execute(args, throwOnErrorExit: false);
+        if (!result.ExitedSuccessfully)
+        {
+            Trace.WriteLine($"{nameof(GetSubmodulesInfo)}: git {args} failed with exit code {result.ExitCodeDisplay}, the list of submodules may be incomplete:\n{result.StandardError}");
+        }
+
         LazyStringSplit lines = result.StandardOutput.LazySplit('\n');
 
         string? lastLine = null;
@@ -1245,11 +1283,11 @@ public sealed partial class GitModule : IGitModule
                 return false;
             }
 
-            char code = match.Groups["code"].Value[0];
+            char code = match.Groups["code"].ValueSpan[0];
             string localPath = match.Groups["path"].Value;
             string branch = match.Groups["branch"].Value;
 
-            if (!ObjectId.TryParse(match.Groups["sha"].Value, out ObjectId? currentCommitId))
+            if (!ObjectId.TryParse(match.Groups["sha"].ValueSpan, out ObjectId currentCommitId))
             {
                 info = default;
                 return false;
@@ -1257,7 +1295,7 @@ public sealed partial class GitModule : IGitModule
 
             Validates.NotNull(configFile);
 
-            IConfigSection configSection = configFile.ConfigSections.FirstOrDefault(section => section.GetValue("path").Trim() == localPath);
+            IConfigSection? configSection = configFile.ConfigSections.FirstOrDefault(section => section.GetValue("path").Trim() == localPath);
 
             Assumes.True(configSection is not null, $"`git submodule status` returned submodule \"{localPath}\" that was not found in .gitmodules");
             Assumes.True(configSection.SubSection is not null, $"Config section must have a non-null sub-section");
@@ -1350,9 +1388,9 @@ public sealed partial class GitModule : IGitModule
     /// <param name="output">Error messages from the reset.</param>
     /// <param name="progressAction">Action when unstaging files (to update a progress bar).</param>
     /// <returns><see langword="true"/> if successfully executed</returns>
-    public bool ResetChanges(ObjectId? resetId, IReadOnlyList<GitItemStatus> selectedItems, bool resetAndDelete, IFullPathResolver fullPathResolver, out StringBuilder output, Action<BatchProgressEventArgs>? progressAction = null)
+    public bool ResetChanges(ObjectId resetId, IReadOnlyList<GitItemStatus> selectedItems, bool resetAndDelete, IFullPathResolver fullPathResolver, out StringBuilder output, Action<BatchProgressEventArgs>? progressAction = null)
     {
-        if (resetId?.IsArtificial is true && resetId != ObjectId.IndexId)
+        if (resetId.IsArtificial && resetId != ObjectId.IndexId)
         {
             throw new InvalidOperationException(nameof(resetId));
         }
@@ -1427,18 +1465,18 @@ public sealed partial class GitModule : IGitModule
                     continue;
                 }
 
-                filesToCheckout.Add(item.IsRenamed ? item.OldName : item.Name);
+                filesToCheckout.Add(item.IsRenamed ? item.OldName! : item.Name);
             }
             else if (!item.IsNew && !postUnstageStatus.Value.Any(i => i.IsNew && i.Name == item.Name))
             {
-                if (resetId is not null || UnmergedNotIndex(item, postUnstageStatus))
+                if (!resetId.IsZero || UnmergedNotIndex(item, postUnstageStatus))
                 {
-                    filesToCheckout.Add(item.IsRenamed ? item.OldName : item.Name);
+                    filesToCheckout.Add(item.IsRenamed ? item.OldName! : item.Name);
                 }
                 else
                 {
                     // reset to head
-                    filesToReset.Add(item.IsRenamed ? item.OldName : item.Name);
+                    filesToReset.Add(item.IsRenamed ? item.OldName! : item.Name);
                 }
             }
         }
@@ -1499,15 +1537,33 @@ public sealed partial class GitModule : IGitModule
             });
     }
 
-    public string CheckoutFiles(IReadOnlyList<string> files, ObjectId? revision, bool force)
+    public string CheckoutFiles(IReadOnlyList<string> files, ObjectId objectId, bool force)
     {
-        if (files.Count == 0 || (revision?.IsArtificial is true && revision != ObjectId.IndexId))
+        if (files.Count == 0 || (objectId.IsArtificial && objectId != ObjectId.IndexId))
         {
             return "";
         }
 
-        // Reset to index has no revision string
-        string revStr = revision == ObjectId.IndexId ? "" : revision?.ToString() ?? RevParse("HEAD").ToString();
+        // Reset to index has no objectId string
+        string revStr;
+        if (objectId == ObjectId.IndexId)
+        {
+            revStr = "";
+        }
+        else if (objectId.IsZero)
+        {
+            ObjectId headObjectId = RevParse("HEAD");
+            if (headObjectId.IsZero)
+            {
+                throw new InvalidOperationException("Cannot checkout files because HEAD could not be resolved.");
+            }
+
+            revStr = headObjectId.ToString();
+        }
+        else
+        {
+            revStr = objectId.ToString();
+        }
 
         // Run batch arguments to work around max command line length on Windows. Fix #6593
         // 3: double quotes + ' '
@@ -1889,7 +1945,7 @@ public sealed partial class GitModule : IGitModule
 
         if (filesToRemove.Count > 0)
         {
-            ArgumentString args = Commands.Reset(ResetMode.ResetIndex, "HEAD");
+            ArgumentString args = Commands.Reset(ResetMode.ResetIndex, "HEAD", quiet: progressCallback is null);
             GitExecutable.RunBatchCommand(new ArgumentBuilder() { args }
                 .BuildBatchArgumentsForFiles(filesToRemove),
                 progressCallback);
@@ -1949,7 +2005,7 @@ public sealed partial class GitModule : IGitModule
 
     public bool InTheMiddleOfBisect()
     {
-        return File.Exists(Path.Combine(_executor.GetGitDirectory(), "BISECT_START"));
+        return File.Exists(Path.Join(_executor.GetGitDirectory(), "BISECT_START"));
     }
 
     public bool InTheMiddleOfRebase() => InTheMiddleOfGitOperation("applying");
@@ -1964,7 +2020,7 @@ public sealed partial class GitModule : IGitModule
 
     public bool InTheMiddleOfMerge()
     {
-        return File.Exists(Path.Combine(_executor.GetGitDirectory(), "MERGE_HEAD"));
+        return File.Exists(Path.Join(_executor.GetGitDirectory(), "MERGE_HEAD"));
     }
 
     public bool InTheMiddleOfAction()
@@ -2023,9 +2079,14 @@ public sealed partial class GitModule : IGitModule
 
     public IReadOnlyList<string> GetRemoteNames()
     {
-        return GitExecutable
-            .Execute("remote")
-            .StandardOutput
+        ExecutionResult result = GitExecutable.Execute("remote", throwOnErrorExit: false);
+        if (!result.ExitedSuccessfully)
+        {
+            Trace.WriteLine($"Failed to get remotes: {result.AllOutput}");
+            return [];
+        }
+
+        return result.StandardOutput
             .LazySplit('\n', StringSplitOptions.RemoveEmptyEntries)
             .ToList();
     }
@@ -2033,10 +2094,13 @@ public sealed partial class GitModule : IGitModule
     public async Task<IReadOnlyList<Remote>> GetRemotesAsync()
     {
         ExecutionResult result = await GitExecutable.ExecuteAsync(new GitArgumentBuilder("remote") { "-v" }, throwOnErrorExit: false);
-        ////TODO: Handle non-empty result.StandardError if not result.ExitedSuccessfully
-        return result.ExitedSuccessfully
-            ? ParseRemotes(result)
-            : [];
+        if (!result.ExitedSuccessfully)
+        {
+            Trace.WriteLine($"Failed to get remotes: {result.AllOutput}");
+            return [];
+        }
+
+        return ParseRemotes(result);
 
         IReadOnlyList<Remote> ParseRemotes(ExecutionResult result)
         {
@@ -2051,8 +2115,8 @@ public sealed partial class GitModule : IGitModule
                 string remoteLine = enumerator.Current;
                 Match remoteMatch = RemoteVerboseLineRegex.Match(remoteLine);
                 if (!remoteMatch.Success
-                    || (remoteMatch.Groups["direction"].Value != "fetch"
-                       && remoteMatch.Groups["direction"].Value != "push"))
+                    || (remoteMatch.Groups["direction"].ValueSpan is not "fetch"
+                       && remoteMatch.Groups["direction"].ValueSpan is not "push"))
                 {
                     // Ignore malformed and unknown entries
                     continue;
@@ -2065,7 +2129,7 @@ public sealed partial class GitModule : IGitModule
                     remoteUrl = GetWindowsPath(remoteUrl).ToPosixPath();
                 }
 
-                if (remoteMatch.Groups["direction"].Value == "push")
+                if (remoteMatch.Groups["direction"].ValueSpan is "push")
                 {
                     if (remotes.Count <= 0 || name != remotes[^1].Name)
                     {
@@ -2083,7 +2147,7 @@ public sealed partial class GitModule : IGitModule
 
                 string pushLine = enumerator.Current;
                 Match pushMatch = RemoteVerboseLineRegex.Match(pushLine);
-                if (!pushMatch.Success || pushMatch.Groups["direction"].Value != "push")
+                if (!pushMatch.Success || pushMatch.Groups["direction"].ValueSpan is not "push")
                 {
                     throw new Exception("Unable to parse git remote push URL line: " + pushLine);
                 }
@@ -2109,18 +2173,29 @@ public sealed partial class GitModule : IGitModule
 
     public FrozenDictionary<string, Color> GetRemoteColors()
     {
-        if (_remoteColors is null)
+        if (_remoteColors is { } remoteColors)
         {
-            lock (_lock)
-            {
-                _remoteColors ??= new ConfigFileRemoteSettingsManager(getModule: () => this)
-                            .LoadRemotes(loadDisabled: false)
-                            .Where(r => !string.IsNullOrEmpty(r.Color) && !string.IsNullOrEmpty(r.Name))
-                            .ToFrozenDictionary(r => r.Name, r => ColorTranslator.FromHtml(r.Color), StringComparer.Ordinal);
-            }
+            return remoteColors;
         }
 
-        return _remoteColors;
+        // Do not hold the lock while git commands are run, other threads need it to initialize the settings.
+        // Concurrent callers may load the colors twice, the result is the same.
+        int version = Volatile.Read(ref _remoteColorsVersion);
+        remoteColors = new ConfigFileRemoteSettingsManager(getModule: () => this)
+            .LoadRemotes(loadDisabled: false)
+            .Where(r => !string.IsNullOrEmpty(r.Color) && !string.IsNullOrEmpty(r.Name))
+            .ToFrozenDictionary(r => r.Name!, r => ColorTranslator.FromHtml(r.Color!), StringComparer.Ordinal);
+
+        lock (_lock)
+        {
+            // The colors may be outdated if they have been reset while they were loaded
+            if (version == _remoteColorsVersion)
+            {
+                _remoteColors = remoteColors;
+            }
+
+            return remoteColors;
+        }
     }
 
     public void ResetRemoteColors()
@@ -2128,6 +2203,7 @@ public sealed partial class GitModule : IGitModule
         lock (_lock)
         {
             _remoteColors = null;
+            _remoteColorsVersion++;
         }
     }
 
@@ -2172,9 +2248,123 @@ public sealed partial class GitModule : IGitModule
         return stashes;
     }
 
+    /// <summary>
+    /// Returns the list of git worktrees for this repository by parsing
+    /// the output of <c>git worktree list --porcelain -z</c>.
+    /// </summary>
+    public IReadOnlyList<GitWorktree> GetWorktrees()
+    {
+        GitArgumentBuilder args = new("worktree")
+        {
+            "list",
+            "--porcelain",
+            { GitVersion.SupportWorktreeZ, "-z" },
+        };
+
+        string output = GitExecutable.GetOutput(args);
+
+        // Note: -z for separator is not configurable before Git 2.36 so paths with \n will fail
+        // Just ignore this case, require Git update (no user feedback other than NBug).
+        char separator = GitVersion.SupportWorktreeZ ? '\0' : '\n';
+
+        return ParseWorktrees(output, separator);
+    }
+
+    private List<GitWorktree> ParseWorktrees(string output, char separator)
+    {
+        // Parse all records first, then check existence in parallel: a single dead UNC path
+        // must not serialize N blocking Directory.Exists probes (see #13059).
+        List<GitWorktree> worktrees = [];
+
+        string? path = null;
+        string? sha1 = null;
+        string? branch = null;
+        GitWorktreeHeadType headType = GitWorktreeHeadType.Branch;
+        bool isLocked = false;
+        string? lockReason = null;
+        string? prunableReason = null;
+
+        foreach (string field in output.LazySplit(separator))
+        {
+            // Double \0 (empty field) marks the boundary between worktree records
+            if (field.Length == 0)
+            {
+                AddWorktree();
+
+                path = null;
+                sha1 = null;
+                branch = null;
+                headType = GitWorktreeHeadType.Branch;
+                isLocked = false;
+                lockReason = null;
+                prunableReason = null;
+                continue;
+            }
+
+            int spaceIndex = field.IndexOf(' ');
+            ReadOnlySpan<char> key = spaceIndex >= 0 ? field.AsSpan(0, spaceIndex) : field;
+            string value = spaceIndex >= 0 ? field[(spaceIndex + 1)..] : "";
+            switch (key)
+            {
+                case "worktree":
+                    path = value;
+                    break;
+                case "HEAD":
+                    sha1 = value;
+                    break;
+                case "branch":
+                    branch = value.RemovePrefix(GitRefName.RefsHeadsPrefix);
+                    break;
+                case "bare":
+                    headType = GitWorktreeHeadType.Bare;
+                    break;
+                case "detached":
+                    headType = GitWorktreeHeadType.Detached;
+                    break;
+
+                // "locked" and "prunable" are followed by their reason, if any (git 2.31+).
+                case "locked":
+                    isLocked = true;
+                    lockReason = value.Length > 0 ? value : null;
+                    break;
+                case "prunable":
+                    prunableReason = value;
+                    break;
+            }
+        }
+
+        AddWorktree();
+
+        bool[] exists = PathUtil.CheckExistsInParallel(worktrees.Select(worktree => worktree.Path), Directory.Exists);
+        for (int i = 0; i < worktrees.Count; i++)
+        {
+            worktrees[i] = worktrees[i] with { IsDeleted = !exists[i] };
+        }
+
+        return worktrees;
+
+        void AddWorktree()
+        {
+            if (path is null)
+            {
+                return;
+            }
+
+            // IsDeleted is set by the parallel existence check once all records are parsed.
+            worktrees.Add(new GitWorktree(GetWindowsPath(path), headType, sha1, branch, IsDeleted: false)
+            {
+                IsMain = worktrees.Count == 0,
+                IsLocked = isLocked,
+                LockReason = lockReason,
+                IsPrunable = prunableReason is not null,
+                PrunableReason = prunableReason
+            });
+        }
+    }
+
     public async Task<ExecutionResult> GetSingleDifftoolAsync(
-        ObjectId? firstId,
-        ObjectId? secondId,
+        ObjectId firstId,
+        ObjectId secondId,
         string? fileName,
         string? oldFileName,
         ArgumentString extraDiffArguments,
@@ -2187,8 +2377,8 @@ public sealed partial class GitModule : IGitModule
         // fix refs slashes
         fileName = fileName.ToPosixPath();
         oldFileName = oldFileName.ToPosixPath();
-        string? firstRevision = firstId?.ToString();
-        string? secondRevision = secondId?.ToString();
+        string? firstRevision = firstId.IsZero ? null : firstId.ToString();
+        string? secondRevision = secondId.IsZero ? null : secondId.ToString();
 
         string? diffOptions = _revisionDiffProvider.Get(firstRevision, secondRevision, fileName, oldFileName, isTracked);
 
@@ -2223,8 +2413,8 @@ public sealed partial class GitModule : IGitModule
     }
 
     public async Task<(Patch? Patch, string? ErrorMessage)> GetSingleDiffAsync(
-        ObjectId? firstId,
-        ObjectId? secondId,
+        ObjectId firstId,
+        ObjectId secondId,
         string? fileName,
         string? oldFileName,
         string extraDiffArguments,
@@ -2238,8 +2428,8 @@ public sealed partial class GitModule : IGitModule
         // fix refs slashes
         fileName = fileName.ToPosixPath();
         oldFileName = oldFileName.ToPosixPath();
-        string? firstRevision = firstId?.ToString();
-        string? secondRevision = secondId?.ToString();
+        string? firstRevision = firstId.IsZero ? null : firstId.ToString();
+        string? secondRevision = secondId.IsZero ? null : secondId.ToString();
 
         string? diffOptions = _revisionDiffProvider.Get(firstRevision, secondRevision, fileName, oldFileName, isTracked);
 
@@ -2283,8 +2473,8 @@ public sealed partial class GitModule : IGitModule
     public async Task<ExecutionResult> GetRangeDiffAsync(
         ObjectId firstId,
         ObjectId secondId,
-        ObjectId? firstBase,
-        ObjectId? secondBase,
+        ObjectId firstBase,
+        ObjectId secondBase,
         string extraDiffArguments,
         string? pathFilter,
         bool useGitColoring,
@@ -2295,7 +2485,7 @@ public sealed partial class GitModule : IGitModule
         string first = firstId.IsArtificial ? "HEAD" : firstId.ToString();
         string second = secondId.IsArtificial ? "HEAD" : secondId.ToString();
 
-        if ((firstBase?.IsArtificial is true) || (secondBase?.IsArtificial is true))
+        if (firstBase.IsArtificial || secondBase.IsArtificial)
         {
             throw new ArgumentException($"Cannot get range diff for artificial commit base of A: {firstBase} or base of B: {secondBase}.");
         }
@@ -2308,7 +2498,7 @@ public sealed partial class GitModule : IGitModule
             { AppSettings.UseHistogramDiffAlgorithm, "--histogram" },
             { useGitColoring, "--color=always" },
             extraDiffArguments,
-            { firstBase is null || secondBase is null,  $"{first}...{second}", $"{firstBase}..{first} {secondBase}..{second}" },
+            { firstBase.IsZero || secondBase.IsZero,  $"{first}...{second}", $"{firstBase}..{first} {secondBase}..{second}" },
             { GitVersion.SupportRangeDiffPath && !string.IsNullOrWhiteSpace(pathFilter), "--" },
             { GitVersion.SupportRangeDiffPath && !string.IsNullOrWhiteSpace(pathFilter), pathFilter }
         };
@@ -2357,9 +2547,9 @@ public sealed partial class GitModule : IGitModule
             {
                 "--files-with-matches",
                 "-z",
-                { applyAppSettings, AppSettings.GitGrepUserArguments.Value },
-                { applyAppSettings && AppSettings.GitGrepIgnoreCase.Value, "--ignore-case" },
-                { applyAppSettings && AppSettings.GitGrepMatchWholeWord.Value, "--word-regexp" },
+                { applyAppSettings, AppSettings.GitGrepUserArguments },
+                { applyAppSettings && AppSettings.GitGrepIgnoreCase, "--ignore-case" },
+                { applyAppSettings && AppSettings.GitGrepMatchWholeWord, "--word-regexp" },
                 grepString,
                 !objectId.IsArtificial ? objectId.ToString() : objectId == ObjectId.IndexId ? "--cached" : "",
                 "--"
@@ -2414,9 +2604,9 @@ public sealed partial class GitModule : IGitModule
             { !useGitColoring, "--column" },
             { useGitColoring, "--color=always" },
             extraArgs,
-            AppSettings.GitGrepUserArguments.Value,
-            { AppSettings.GitGrepIgnoreCase.Value, "--ignore-case" },
-            { AppSettings.GitGrepMatchWholeWord.Value, "--word-regexp" },
+            AppSettings.GitGrepUserArguments,
+            { AppSettings.GitGrepIgnoreCase, "--ignore-case" },
+            { AppSettings.GitGrepMatchWholeWord, "--word-regexp" },
             grepString,
             !objectId.IsArtificial ? objectId.ToString() : objectId == ObjectId.IndexId ? "--cached" : "",
             "--",
@@ -2458,15 +2648,15 @@ public sealed partial class GitModule : IGitModule
             cancellationToken: cancellationToken);
     }
 
-    public IReadOnlyList<GitItemStatus> GetDiffFilesWithSubmodulesStatus(ObjectId? firstId,
-        ObjectId? secondId,
-        ObjectId? parentToSecond,
+    public IReadOnlyList<GitItemStatus> GetDiffFilesWithSubmodulesStatus(ObjectId firstId,
+        ObjectId secondId,
+        ObjectId parentToSecond,
         bool excludeSkipWorktreeFiles,
         UntrackedFilesMode untrackedFilesMode,
         CancellationToken cancellationToken)
     {
         StagedStatus stagedStatus = GetStagedStatus(firstId, secondId, parentToSecond);
-        IReadOnlyList<GitItemStatus> status = GetDiffFilesWithUntracked(firstId?.ToString(), secondId?.ToString(), stagedStatus, excludeSkipWorktreeFiles, untrackedFilesMode, cancellationToken: cancellationToken);
+        IReadOnlyList<GitItemStatus> status = GetDiffFilesWithUntracked(firstId.IsZero ? null : firstId.ToString(), secondId.IsZero ? null : secondId.ToString(), stagedStatus, excludeSkipWorktreeFiles, untrackedFilesMode, cancellationToken: cancellationToken);
         GetSubmoduleDiffStatus(status, firstId, secondId, cancellationToken);
         return status;
     }
@@ -2474,11 +2664,11 @@ public sealed partial class GitModule : IGitModule
     /// <summary>
     /// If possible, find if files in a diff are index or worktree.
     /// </summary>
-    /// <param name="firstId">from revision string.</param>
-    /// <param name="secondId">to revision.</param>
-    /// <param name="parentToSecond">The parent for the second revision.</param>
+    /// <param name="firstId">from objectId string.</param>
+    /// <param name="secondId">to objectId.</param>
+    /// <param name="parentToSecond">The parent for the second objectId.</param>
     /// <remarks>Git revisions are required to determine if <see cref="StagedStatus"/> allows stage/unstage.</remarks>
-    public static StagedStatus GetStagedStatus(ObjectId? firstId, ObjectId? secondId, ObjectId? parentToSecond)
+    public static StagedStatus GetStagedStatus(ObjectId firstId, ObjectId secondId, ObjectId parentToSecond)
     {
         StagedStatus staged;
         if (firstId == ObjectId.IndexId && secondId == ObjectId.WorkTreeId)
@@ -2489,8 +2679,7 @@ public sealed partial class GitModule : IGitModule
         {
             staged = StagedStatus.Index;
         }
-        else if (firstId is not null && !firstId.IsArtificial &&
-                 secondId is not null && !secondId.IsArtificial)
+        else if (!firstId.IsZeroOrArtificial && !secondId.IsZeroOrArtificial)
         {
             // This cannot be a worktree/index file
             staged = StagedStatus.None;
@@ -2532,7 +2721,7 @@ public sealed partial class GitModule : IGitModule
                 ((x.Staged == StagedStatus.WorkTree && x.IsNew) || x.IsStatusOnly))];
             if (firstRevision == GitRevision.WorkTreeGuid)
             {
-                // The file is seen as "deleted" in 'to' revision
+                // The file is seen as "deleted" in 'to' objectId
                 foreach (GitItemStatus item in files)
                 {
                     item.IsNew = false;
@@ -2561,7 +2750,7 @@ public sealed partial class GitModule : IGitModule
             "--max-count=1"
         };
         ExecutionResult executionResult = GitExecutable.Execute(args, throwOnErrorExit: false);
-        if (executionResult.ExitedSuccessfully && ObjectId.TryParse(executionResult.StandardOutput, out ObjectId? treeId))
+        if (executionResult.ExitedSuccessfully && ObjectId.TryParse(executionResult.StandardOutput, out ObjectId treeId))
         {
             IEnumerable<GitItemStatus> files = GetTreeFiles(treeId, full: true)
                 .Select(i =>
@@ -2582,14 +2771,14 @@ public sealed partial class GitModule : IGitModule
             {
                 // IsTracked is always true, only tracked are reported
                 // (all with TreeId are tracked)
-                // TreeGuid for worktree reflects Index, just for reference
+                // TreeId for worktree reflects Index, just for reference
                 // New/Changed/Deleted are are just set
                 IsTracked = true,
                 IsNew = false,
                 IsChanged = false,
                 IsDeleted = false,
                 Staged = StagedStatus.Unset,
-                TreeGuid = file.ObjectId,
+                TreeId = file.ObjectId,
                 IsSubmodule = file.ObjectType == GitObjectType.Commit
             })
             .ToList();
@@ -2701,7 +2890,7 @@ public sealed partial class GitModule : IGitModule
         }
     }
 
-    private void GetSubmoduleDiffStatus(IReadOnlyList<GitItemStatus> status, ObjectId? firstId, ObjectId? secondId, CancellationToken cancellationToken)
+    private void GetSubmoduleDiffStatus(IReadOnlyList<GitItemStatus> status, ObjectId firstId, ObjectId secondId, CancellationToken cancellationToken)
     {
         foreach (GitItemStatus item in status.Where(i => i.IsSubmodule))
         {
@@ -2876,7 +3065,7 @@ public sealed partial class GitModule : IGitModule
     public string GetRemoteBranch(string branch)
     {
         string remote = GetSetting(string.Format(SettingKeyString.BranchRemote, branch));
-        string merge = GetSetting($"branch.{branch}.merge");
+        string merge = GetSetting(string.Format(SettingKeyString.BranchMerge, branch));
 
         if (string.IsNullOrEmpty(remote) || string.IsNullOrEmpty(merge))
         {
@@ -2998,7 +3187,7 @@ public sealed partial class GitModule : IGitModule
         // do not show default head if remote has a branch on the same commit
         foreach (IGitRef gitRef in gitRefs)
         {
-            if (headByRemote.TryGetValue(gitRef.Remote, out GitRef defaultHead) &&
+            if (headByRemote.TryGetValue(gitRef.Remote, out GitRef? defaultHead) &&
                 gitRef.ObjectId == defaultHead.ObjectId)
             {
                 headByRemote.Remove(gitRef.Remote);
@@ -3133,9 +3322,9 @@ public sealed partial class GitModule : IGitModule
             .Split(Delimiters.NullAndLineFeed);
     }
 
-    public IEnumerable<IObjectGitItem> GetTree(ObjectId? commitId, bool full, string fileName = "", CancellationToken cancellationToken = default)
+    public IEnumerable<IObjectGitItem> GetTree(ObjectId commitId, bool full, string fileName = "", CancellationToken cancellationToken = default)
     {
-        bool isArtificial = commitId?.IsArtificial is true;
+        bool isArtificial = commitId.IsArtificial;
         if (isArtificial && !full)
         {
             throw new ArgumentOutOfRangeException(nameof(full), "Artificial commit requires 'full'.");
@@ -3161,7 +3350,7 @@ public sealed partial class GitModule : IGitModule
                 // optimized codepath, default is "--format={_gitTreeParser.GitTreeFormat}"
                 "-z",
                 { full, "-r" },
-                { commitId?.ToString() ?? "HEAD" },
+                { commitId.IsZero ? "HEAD" : commitId.ToString() },
                 "--",
                 fileName.QuoteNE()
             };
@@ -3281,7 +3470,7 @@ public sealed partial class GitModule : IGitModule
         List<GitBlameLine> lines = new(capacity: Math.Min(Math.Max(256, output.Length / GitBlameLengthPerLineHeuristicValue), 5000));
 
         bool hasCommitHeader;
-        ObjectId? objectId;
+        ObjectId objectId;
         int finalLineNumber;
         int originLineNumber;
         string? author;
@@ -3304,23 +3493,26 @@ public sealed partial class GitModule : IGitModule
             if (match.Success)
             {
                 objectId = ObjectId.Parse(line, match.Groups["objectid"]);
-                finalLineNumber = int.Parse(match.Groups["finallinenum"].Value);
-                originLineNumber = int.Parse(match.Groups["origlinenum"].Value);
+                finalLineNumber = int.Parse(match.Groups["finallinenum"].ValueSpan);
+                originLineNumber = int.Parse(match.Groups["origlinenum"].ValueSpan);
             }
             else if (line.StartsWith('\t'))
             {
                 // The contents of the actual line is output after the above header, prefixed by a TAB. This is to allow adding more header elements later.
                 string text = ReEncodeStringFromLossless(line[1..], encoding);
 
+                // objectId is guaranteed to be set by the preceding git blame header line
+                ObjectId oid = objectId.IsZero ? throw new InvalidOperationException("Invalid git blame output: missing object ID header before content line.") : objectId;
+
                 GitBlameCommit commit;
                 if (hasCommitHeader)
                 {
                     // TODO quite a few nullable suppressions here (via ! character) which should be addressed as they hint at a design flaw
 
-                    if (!commitByObjectId.TryGetValue(objectId!, out GitBlameCommit? commitData))
+                    if (!commitByObjectId.TryGetValue(oid, out GitBlameCommit? commitData))
                     {
                         commit = new GitBlameCommit(
-                            objectId!,
+                            oid,
                             author!,
                             authorMail!,
                             authorTime,
@@ -3331,7 +3523,7 @@ public sealed partial class GitModule : IGitModule
                             committerTimeZone!,
                             summary!,
                             filename!);
-                        commitByObjectId[objectId!] = commit;
+                        commitByObjectId[oid] = commit;
                     }
                     else
                     {
@@ -3358,7 +3550,7 @@ public sealed partial class GitModule : IGitModule
                 }
                 else
                 {
-                    commit = commitByObjectId[objectId!];
+                    commit = commitByObjectId[oid];
                 }
 
                 lines.Add(new GitBlameLine(commit, finalLineNumber, originLineNumber, text));
@@ -3378,7 +3570,7 @@ public sealed partial class GitModule : IGitModule
             }
             else if (line.StartsWith("author-time "))
             {
-                authorTime = DateTimeUtils.ParseUnixTime(line["author-time ".Length..]);
+                authorTime = DateTimeUtils.ParseUnixTime(line.AsSpan("author-time ".Length));
                 hasCommitHeader = true;
             }
             else if (line.StartsWith("author-tz "))
@@ -3398,7 +3590,7 @@ public sealed partial class GitModule : IGitModule
             }
             else if (line.StartsWith("committer-time "))
             {
-                committerTime = DateTimeUtils.ParseUnixTime(line["committer-time ".Length..]);
+                committerTime = DateTimeUtils.ParseUnixTime(line.AsSpan("committer-time ".Length..));
                 hasCommitHeader = true;
             }
             else if (line.StartsWith("committer-tz "))
@@ -3423,7 +3615,7 @@ public sealed partial class GitModule : IGitModule
         void Reset()
         {
             hasCommitHeader = false;
-            objectId = null;
+            objectId = default;
             finalLineNumber = -1;
             originLineNumber = -1;
             author = null;
@@ -3457,12 +3649,12 @@ public sealed partial class GitModule : IGitModule
         return exec.StandardOutput;
     }
 
-    public ObjectId? GetFileBlobHash(string fileName, ObjectId objectId)
+    public ObjectId GetFileBlobHash(string fileName, ObjectId objectId)
     {
         IObjectGitItem[] items = [.. GetTree(objectId, full: true, fileName)];
         return items.Length == 1 && items[0].ObjectType is GitObjectType.Blob
             ? items[0].ObjectId
-            : null;
+            : default;
     }
 
     public Task<MemoryStream?> GetFileStreamAsync(string blob, CancellationToken cancellationToken)
@@ -3546,14 +3738,14 @@ public sealed partial class GitModule : IGitModule
         });
     }
 
-    public ObjectId? RevParse(string? revisionExpression)
+    public ObjectId RevParse(string? revisionExpression)
     {
         if (string.IsNullOrWhiteSpace(revisionExpression) || revisionExpression.Length > 260)
         {
-            return null;
+            return default;
         }
 
-        if (ObjectId.TryParse(revisionExpression, out ObjectId? objectId))
+        if (ObjectId.TryParse(revisionExpression, out ObjectId objectId))
         {
             return objectId;
         }
@@ -3568,10 +3760,10 @@ public sealed partial class GitModule : IGitModule
 
         return result.ExitedSuccessfully && ObjectId.TryParse(result.StandardOutput, offset: 0, out objectId)
             ? objectId
-            : null;
+            : default;
     }
 
-    public ObjectId? GetMergeBase(ObjectId a, ObjectId b)
+    public ObjectId GetMergeBase(ObjectId a, ObjectId b)
     {
         if (a == b)
         {
@@ -3586,9 +3778,9 @@ public sealed partial class GitModule : IGitModule
         ExecutionResult result = GitExecutable.Execute(args, cache: GitCommandCache, throwOnErrorExit: false);
         string output = result.StandardOutput;
 
-        return ObjectId.TryParse(output, offset: 0, out ObjectId? objectId)
+        return ObjectId.TryParse(output, offset: 0, out ObjectId objectId)
             ? objectId
-            : null;
+            : default;
     }
 
     public bool CheckBranchFormat(string branchName)
@@ -3614,7 +3806,7 @@ public sealed partial class GitModule : IGitModule
 
         string fullBranchName = GitRefName.GetFullBranchName(branchName);
 
-        if (RevParse(fullBranchName) is null)
+        if (RevParse(fullBranchName).IsZero)
         {
             return branchName;
         }
@@ -3629,13 +3821,22 @@ public sealed partial class GitModule : IGitModule
             return true;
         }
 
-        if (EnvUtils.RunningOnWindows())
+        if (OperatingSystem.IsWindows())
         {
-            return Process.GetProcessesByName("git").Length > 0;
+            Process[] processes = Process.GetProcessesByName("git");
+
+            // A process whose command line cannot be read is considered a running git command.
+            bool running = processes.Any(p => !IsGitFsMonitorDaemon(p.TryGetCommandLine()));
+            foreach (Process p in processes)
+            {
+                p.Dispose();
+            }
+
+            return running;
         }
 
         // Get processes by "ps" command.
-        string cmd = Path.Combine(AppSettings.LinuxToolsDir, "ps");
+        string cmd = Path.Join(AppSettings.LinuxToolsDir, "ps");
         string[] lines = new Executable(cmd).GetOutput("x").Split(Delimiters.LineFeed);
 
         if (lines.Length <= 2)
@@ -3660,6 +3861,17 @@ public sealed partial class GitModule : IGitModule
 
         return false;
     }
+
+    /// <summary>
+    ///  Determines whether the command line is the one git uses to start a <c>git fsmonitor--daemon</c>.
+    /// </summary>
+    /// <remarks>
+    ///  Git starts one daemon per worktree with <c>core.fsmonitor</c> enabled, and it keeps running until it is stopped
+    ///  or the worktree is deleted. It does not prevent other git commands from running, so it must not be considered
+    ///  as a running git command, otherwise a periodic background fetch would never run.
+    /// </remarks>
+    internal static bool IsGitFsMonitorDaemon(string? commandLine)
+        => commandLine is not null && GitFsMonitorDaemonCommandLineRegex.IsMatch(commandLine);
 
     /// <summary>
     /// Un-escapes any octal code points embedded within <paramref name="s"/>.
@@ -3741,7 +3953,8 @@ public sealed partial class GitModule : IGitModule
         return ReEncodeStringFromLossless(s, LogOutputEncoding);
     }
 
-    public string? ReEncodeCommitMessage(string s)
+    [return: NotNullIfNotNull(nameof(s))]
+    public string? ReEncodeCommitMessage(string? s)
     {
         return ReEncodeStringFromLossless(s, LogOutputEncoding)?.Trim();
     }
@@ -3807,7 +4020,7 @@ public sealed partial class GitModule : IGitModule
             (string section, string? subsection, string name) = IGitConfigSettingsGetter.SplitSetting(setting);
             if (section == "branch" && name == "remote" && value == remoteName)
             {
-                string? remoteBranch = localGitConfigSettings.GetValue($"{section}.{subsection}.merge")?.Replace("refs/heads/", string.Empty);
+                string? remoteBranch = localGitConfigSettings.GetValue(string.Format(SettingKeyString.BranchMerge, subsection))?.Replace("refs/heads/", string.Empty);
                 if (remoteBranch == branchName)
                 {
                     return subsection;
@@ -3850,7 +4063,7 @@ public sealed partial class GitModule : IGitModule
     }
 
     public bool GetCombinedDiffContent(
-        ObjectId revisionOfMergeCommit,
+        ObjectId objectIdOfMergeCommit,
         string filePath,
         string extraArgs,
         Encoding encoding,
@@ -3866,7 +4079,7 @@ public sealed partial class GitModule : IGitModule
             { AppSettings.UseHistogramDiffAlgorithm, "--histogram" },
             { useGitColoring, "--color=always" },
             extraArgs,
-            revisionOfMergeCommit,
+            objectIdOfMergeCommit,
             "--",
             filePath.ToPosixPath().Quote()
         };
@@ -3967,7 +4180,7 @@ public sealed partial class GitModule : IGitModule
                 continue;
             }
 
-            int count = int.Parse(match.Groups["count"].Value);
+            int count = int.Parse(match.Groups["count"].ValueSpan);
             string name = match.Groups["name"].Value;
 
             totalCommits += count;
@@ -3993,7 +4206,7 @@ public sealed partial class GitModule : IGitModule
         }
     }
 
-    private void SetGitSetting(GitSettingLevel settingLevel, string setting, string? value, bool append = false)
+    public void SetGitSetting(GitSettingLevel settingLevel, string setting, string? value, bool append = false)
     {
         Commands.SetGitSetting(GitExecutable, settingLevel, setting, value, append);
 
@@ -4026,7 +4239,16 @@ public sealed partial class GitModule : IGitModule
         public List<GitItemStatus> GetDiffChangedFilesFromString(string statusString, StagedStatus staged)
             => _gitModule.GetDiffChangedFilesFromString(statusString, staged);
 
-        public StagedStatus GetStagedStatus(ObjectId? firstId, ObjectId? secondId, ObjectId? parentToSecond)
+        public List<GitWorktree> ParseWorktrees(string output, char separator)
+            => _gitModule.ParseWorktrees(output, separator);
+
+        public StagedStatus GetStagedStatus(ObjectId firstId, ObjectId secondId, ObjectId parentToSecond)
             => GitModule.GetStagedStatus(firstId, secondId, parentToSecond);
+
+        public static string GetConflictPartFileName(string fileName, string side, int processId)
+            => GitModule.GetConflictPartFileName(fileName, side, processId);
+
+        public static string GetAvailableFileName(string basePath, Func<string, bool> fileExists)
+            => GitModule.GetAvailableFileName(basePath, fileExists);
     }
 }

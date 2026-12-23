@@ -40,7 +40,7 @@ internal sealed class StashTree : BaseRevisionTree
             token.ThrowIfCancellationRequested();
 
             // Visibility is set after the grid is loaded
-            StashNode node = new(this, stash.ObjectId, stash.ReflogSelector, stash.Subject, visible: false);
+            StashNode node = new(this, stash.ObjectId, stash.ReflogSelector!, stash.Subject, visible: false);
             Node? parent = node.CreateRootNode(pathToNodes, (tree, parentPath) => new BasePathNode(tree, parentPath));
 
             if (parent is not null)

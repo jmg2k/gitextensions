@@ -8,7 +8,7 @@ using ResourceManager;
 
 namespace GitUI.UserControls.RevisionGrid;
 
-internal class RevisionGridMenuCommands : MenuCommandsBase
+internal sealed class RevisionGridMenuCommands : MenuCommandsBase
 {
     public event EventHandler? MenuChanged;
 
@@ -58,7 +58,7 @@ internal class RevisionGridMenuCommands : MenuCommandsBase
 
     public void TriggerMenuChanged()
     {
-        MenuChanged?.Invoke(this, null);
+        MenuChanged?.Invoke(this, null!);
 
         foreach (MenuCommand menuCommand in GetMenuCommandsWithoutSeparators())
         {
@@ -67,7 +67,7 @@ internal class RevisionGridMenuCommands : MenuCommandsBase
         }
     }
 
-    private IReadOnlyList<MenuCommand> CreateNavigateMenuCommands()
+    private MenuCommand[] CreateNavigateMenuCommands()
     {
         /*
             NAVIGATE menu
@@ -179,7 +179,7 @@ internal class RevisionGridMenuCommands : MenuCommandsBase
                 Name = "QuickSearch",
                 Text = "&Quick search",
                 ToolTipText = _quickSearchQuickHelp.Text,
-                ExecuteAction = () => MessageBox.Show(_quickSearchQuickHelp.Text, "Information", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                ExecuteAction = () => MessageBoxes.Show(_quickSearchQuickHelp.Text, "Information", MessageBoxButtons.OK, MessageBoxIcon.Information)
             },
             new MenuCommand
             {
@@ -198,14 +198,14 @@ internal class RevisionGridMenuCommands : MenuCommandsBase
         };
     }
 
-    private IReadOnlyList<MenuCommand> CreateViewMenuCommands()
+    private MenuCommand[] CreateViewMenuCommands()
     {
         /*
             VIEW menu
             ═════════════
-                    KLQZ
-                !   Highlight selected branch (until refresh)
-                !   Set advanced filter
+                !   Highlight selected branch (until refresh)  Shift+Ctrl+B
+                !   Set advanced filter                        Ctrl+I
+                !   Show artificial commits
                 !   Show commit message body
                 !   Show stashes
                 -   Show SHA-1 column
@@ -219,9 +219,13 @@ internal class RevisionGridMenuCommands : MenuCommandsBase
                 H   Show author avatar column
                 I   Show build status icon
                 J   Show superproject remote branches
+                K
+                L
+                M
                 N   Show git notes
                 O   Show artificial commits
                 P   Show superproject tags
+                Q   Show agentic sessions
                 R   Show reflog references
                 S   Sort commits by author date
                 T   Show tags
@@ -230,6 +234,7 @@ internal class RevisionGridMenuCommands : MenuCommandsBase
                 W   Show author date
                 X   Show build status text
                 Y   Draw non relatives gray
+                Z
         */
 
         return new[]
@@ -331,6 +336,13 @@ internal class RevisionGridMenuCommands : MenuCommandsBase
                 ExecuteAction = () => _revisionGrid.ToggleShowGitNotes(),
                 IsCheckedFunc = () => AppSettings.ShowGitNotes
             },
+            new MenuCommand
+            {
+                Name = "ShowSessionRefs",
+                Text = "Show agentic sessions (&Q)",
+                ExecuteAction = () => _revisionGrid.ToggleShowSessionRefs(),
+                IsCheckedFunc = () => AppSettings.ShowSessionRefs
+            },
 
             MenuCommand.CreateSeparator(),
 
@@ -427,7 +439,7 @@ internal class RevisionGridMenuCommands : MenuCommandsBase
                 Name = "showGitNotesColumnToolStripMenuItem",
                 Text = "Show Git &notes column",
                 ExecuteAction = () => _revisionGrid.ToggleShowGitNotesColumn(),
-                IsCheckedFunc = () => AppSettings.ShowGitNotesColumn.Value
+                IsCheckedFunc = () => AppSettings.ShowGitNotesColumn
             },
             new MenuCommand
             {
@@ -482,7 +494,7 @@ internal class RevisionGridMenuCommands : MenuCommandsBase
             {
                 Name = "SaveAsDefault",
                 Text = "Save current view settings as default",
-                ExecuteAction = SaveAsDefaultViewSettings
+                ExecuteAction = SaveCurrentViewSettingsAsDefault
             }
         };
     }
@@ -516,9 +528,9 @@ internal class RevisionGridMenuCommands : MenuCommandsBase
             return;
         }
 
-        ObjectId commitId = formGoToCommit.ValidateAndGetSelectedRevision();
+        ObjectId commitId = formGoToCommit.ValidateAndGetSelectedObjectId();
 
-        if (commitId is not null)
+        if (!commitId.IsZero)
         {
             if (!_revisionGrid.SetSelectedRevision(commitId))
             {
@@ -531,9 +543,12 @@ internal class RevisionGridMenuCommands : MenuCommandsBase
         }
     }
 
-    private void SaveAsDefaultViewSettings()
+    /// <summary>
+    ///  Saves all <see cref="IRuntimeSetting"/> values as the default for future sessions.
+    /// </summary>
+    public static void SaveCurrentViewSettingsAsDefault()
     {
-        foreach (FieldInfo staticAppSettingField in typeof(AppSettings).GetFields(BindingFlags.Public | BindingFlags.NonPublic | System.Reflection.BindingFlags.Static))
+        foreach (FieldInfo staticAppSettingField in typeof(AppSettings).GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static))
         {
             IRuntimeSetting? runtimeSetting = staticAppSettingField.GetValue(null) as IRuntimeSetting;
             runtimeSetting?.Save();

@@ -22,6 +22,7 @@ internal interface IRevisionDiffController
     bool ShouldShowMenuShowInFolder(ContextMenuSelectionInfo selectionInfo);
     bool ShouldShowMenuShowInFileTree(ContextMenuSelectionInfo selectionInfo);
     bool ShouldShowMenuStage(ContextMenuSelectionInfo selectionInfo);
+    bool ShouldShowMenuStopTracking(ContextMenuSelectionInfo selectionInfo);
     bool ShouldShowMenuUnstage(ContextMenuSelectionInfo selectionInfo);
     bool ShouldShowSubmoduleMenus(ContextMenuSelectionInfo selectionInfo);
     bool ShouldShowDifftoolMenus(ContextMenuSelectionInfo selectionInfo);
@@ -54,21 +55,26 @@ internal sealed class RevisionDiffController(Func<IGitModule> getModule, IFullPa
 
         void SaveMultipleFiles(List<FileStatusItem> selectedFiles)
         {
-            string baseSourceDirectory = _fullPathResolver.Resolve(GetLongestCommonPath(selectedFiles)).EnsureTrailingPathSeparator();
+            string longestCommonPath = GetLongestCommonPath(selectedFiles);
+            string? baseSourceDirectory = _fullPathResolver.Resolve(longestCommonPath.Length == 0 ? "." : longestCommonPath).EnsureTrailingPathSeparator();
+            if (baseSourceDirectory is null)
+            {
+                throw new ExternalOperationException(innerException: new DirectoryNotFoundException(@$"Could not resolve common relative path ""{longestCommonPath}"" in ""{_getModule().WorkingDir}""."));
+            }
 
-            string selectedPath = userSelection(baseSourceDirectory);
+            string? selectedPath = userSelection(baseSourceDirectory);
             if (selectedPath is null)
             {
                 // User has cancelled the selection
                 return;
             }
 
-            Uri baseSourceDirectoryUri = new(baseSourceDirectory);
+            Uri baseSourceDirectoryUri = new(baseSourceDirectory!);
 
             foreach (FileStatusItem item in selectedFiles)
             {
-                string selectedItemFullName = _fullPathResolver.Resolve(item.Item.Name);
-                string selectedItemSourceDirectory = Path.GetDirectoryName(selectedItemFullName).EnsureTrailingPathSeparator();
+                string? selectedItemFullName = _fullPathResolver.Resolve(item.Item.Name);
+                string? selectedItemSourceDirectory = Path.GetDirectoryName(selectedItemFullName).EnsureTrailingPathSeparator();
 
                 string targetDirectory;
                 if (selectedItemSourceDirectory == baseSourceDirectory)
@@ -77,7 +83,7 @@ internal sealed class RevisionDiffController(Func<IGitModule> getModule, IFullPa
                 }
                 else
                 {
-                    Uri selectedItemUri = new(selectedItemSourceDirectory);
+                    Uri selectedItemUri = new(selectedItemSourceDirectory!);
                     targetDirectory = Path.Combine(selectedPath, baseSourceDirectoryUri.MakeRelativeUri(selectedItemUri).OriginalString);
                 }
 
@@ -85,7 +91,7 @@ internal sealed class RevisionDiffController(Func<IGitModule> getModule, IFullPa
                 // TODO: allow cancel the whole sequence
 
                 Directory.CreateDirectory(targetDirectory);
-                string targetFileName = Path.Combine(targetDirectory, Path.GetFileName(selectedItemFullName)).ToNativePath();
+                string targetFileName = Path.Join(targetDirectory, Path.GetFileName(selectedItemFullName)!).ToNativePath();
                 Debug.WriteLine($"Saving {selectedItemFullName} --> {targetFileName}");
 
                 GetModule().SaveBlobAs(targetFileName, $"{item.SecondRevision.Guid}:\"{item.Item.Name}\"");
@@ -101,7 +107,7 @@ internal sealed class RevisionDiffController(Func<IGitModule> getModule, IFullPa
                     string possibleMatch = firstFile[..length];
                     if (files.All(f => f.Item.Name.StartsWith(possibleMatch)))
                     {
-                        return Path.GetDirectoryName(possibleMatch);
+                        return Path.GetDirectoryName(possibleMatch)!;
                     }
                 }
 
@@ -111,8 +117,8 @@ internal sealed class RevisionDiffController(Func<IGitModule> getModule, IFullPa
 
         void SaveSingleFile(FileStatusItem item)
         {
-            string fullName = _fullPathResolver.Resolve(item.Item.Name);
-            string selectedFileName = userSelection(fullName);
+            string? fullName = _fullPathResolver.Resolve(item.Item.Name);
+            string? selectedFileName = userSelection(fullName!);
             if (selectedFileName is null)
             {
                 // User has cancelled the selection
@@ -216,6 +222,19 @@ internal sealed class RevisionDiffController(Func<IGitModule> getModule, IFullPa
     public bool ShouldShowMenuBlame(ContextMenuSelectionInfo selectionInfo)
     {
         return ShouldShowMenuFileHistory(selectionInfo) && !selectionInfo.IsAnySubmodule && selectionInfo.SelectedFolder is null;
+    }
+
+    public bool ShouldShowMenuStopTracking(ContextMenuSelectionInfo selectionInfo)
+    {
+        // Submodules are included: `git rm --cached` is also how a gitlink is dropped from the index,
+        // and once its .gitmodules entry is gone, no other command in the UI can remove it.
+        // The command always acts on the current index, so a submodule is only accepted in a working tree/index view,
+        // not when browsing a historical revision.
+        // SelectedFolder must be null: the item count includes items under a selected folder, but there is no single item to act on.
+        return selectionInfo.SelectedGitItemCount == 1
+            && selectionInfo.SelectedFolder is null
+            && selectionInfo.IsAnyTracked
+            && (!selectionInfo.IsAnySubmodule || selectionInfo.IsAnyItemWorkTree || selectionInfo.IsAnyItemIndex);
     }
     #endregion
 

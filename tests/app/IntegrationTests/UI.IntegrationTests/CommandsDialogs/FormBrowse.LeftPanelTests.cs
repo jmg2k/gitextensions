@@ -1,5 +1,4 @@
 ﻿using CommonTestUtils;
-using FluentAssertions;
 using GitCommands;
 using GitUI;
 using GitUI.CommandsDialogs;
@@ -18,9 +17,9 @@ public class FormBrowse_LeftPanelTests
     private bool _showAvailableDiffTools;
 
     // Created once for each test
-    private ReferenceRepository _remoteReferenceRepository;
-    private ReferenceRepository _referenceRepository;
-    private GitUICommands _commands;
+    private ReferenceRepository _remoteReferenceRepository = null!;
+    private ReferenceRepository _referenceRepository = null!;
+    private GitUICommands _commands = null!;
 
     [OneTimeSetUp]
     public void SetUpFixture()
@@ -30,20 +29,20 @@ public class FormBrowse_LeftPanelTests
         _showAvailableDiffTools = AppSettings.ShowAvailableDiffTools;
 
         // Stop loading custom diff tools
-        AppSettings.ShowAvailableDiffTools = false;
+        AppSettings.ShowAvailableDiffTools.Value = false;
 
         // We don't want avatars during tests, otherwise we will be attempting to download them from gravatar....
-        AppSettings.ShowAuthorAvatarColumn = false;
+        AppSettings.ShowAuthorAvatarColumn.Value = false;
 
-        AppSettings.RepoObjectsTreeShowTags = true;
-        AppSettings.RepoObjectsTreeShowStashes = true;
+        AppSettings.RepoObjectsTreeShowTags.Value = true;
+        AppSettings.RepoObjectsTreeShowStashes.Value = true;
     }
 
     [OneTimeTearDown]
     public void OneTimeTearDown()
     {
-        AppSettings.ShowAuthorAvatarColumn = _originalShowAuthorAvatarColumn;
-        AppSettings.ShowAvailableDiffTools = _showAvailableDiffTools;
+        AppSettings.ShowAuthorAvatarColumn.Value = _originalShowAuthorAvatarColumn;
+        AppSettings.ShowAvailableDiffTools.Value = _showAvailableDiffTools;
     }
 
     [SetUp]
@@ -59,10 +58,10 @@ public class FormBrowse_LeftPanelTests
         _commands = new GitUICommands(GlobalServiceContainer.CreateDefaultMockServiceContainer(), _referenceRepository.Module);
 
         _referenceRepository.CreateCommit("Commit1", "Commit1");
-        _referenceRepository.CreateBranch("Branch1", _referenceRepository.CommitHash);
-        _referenceRepository.CreateTag("Branch1", _referenceRepository.CommitHash);
+        _referenceRepository.CreateBranch("Branch1", _referenceRepository.CommitHash!);
+        _referenceRepository.CreateTag("Branch1", _referenceRepository.CommitHash!);
         _referenceRepository.CreateCommit("Commit2", "Commit2");
-        _referenceRepository.CreateBranch("Branch2", _referenceRepository.CommitHash);
+        _referenceRepository.CreateBranch("Branch2", _referenceRepository.CommitHash!);
 
         _referenceRepository.CreateCommit("head commit");
     }

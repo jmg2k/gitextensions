@@ -28,7 +28,7 @@ internal abstract class BaseRevisionTree : Tree
 
     internal virtual void UpdateVisibility()
     {
-        TreeView treeView = TreeViewNode.TreeView;
+        TreeView? treeView = TreeViewNode.TreeView;
 
         if (treeView is null || !IsAttached)
         {
@@ -51,20 +51,35 @@ internal abstract class BaseRevisionTree : Tree
                 return;
             }
 
+            List<BaseRevisionNode> changedNodes = [];
             foreach (BaseRevisionNode node in Nodes.DepthEnumerator<BaseRevisionNode>())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (node.ObjectId is null)
+                if (!node.ObjectId.IsZero && node.Visible != _refsSource.Contains(node.ObjectId))
                 {
-                    continue;
+                    changedNodes.Add(node);
                 }
+            }
 
-                bool isVisible = _refsSource.Contains(node.ObjectId);
-                if (node.Visible != isVisible)
+            // EndUpdate costs tens of milliseconds per tree even when no node changed, which is the usual case on a refresh.
+            if (changedNodes.Count == 0)
+            {
+                return;
+            }
+
+            // Batch style updates to avoid per-node TreeView invalidation on large ref sets.
+            treeView.BeginUpdate();
+            try
+            {
+                foreach (BaseRevisionNode node in changedNodes)
                 {
-                    node.Visible = isVisible;
+                    node.Visible = !node.Visible;
                     node.ApplyStyle();
                 }
+            }
+            finally
+            {
+                treeView.EndUpdate();
             }
         });
     }

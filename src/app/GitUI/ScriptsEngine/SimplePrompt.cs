@@ -1,5 +1,3 @@
-﻿#nullable enable
-
 namespace GitUI.ScriptsEngine;
 
 internal partial class SimplePrompt : Form, IUserInputPrompt
@@ -9,6 +7,7 @@ internal partial class SimplePrompt : Form, IUserInputPrompt
     public SimplePrompt(string? title, string? label, string? defaultValue)
     {
         InitializeComponent();
+        this.EnableProperWordBoundaries();
         txtUserInput.Text = defaultValue;
 
         if (!string.IsNullOrWhiteSpace(title))

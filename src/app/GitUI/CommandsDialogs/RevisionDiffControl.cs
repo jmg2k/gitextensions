@@ -41,13 +41,13 @@ public partial class RevisionDiffControl : GitModuleControl, IRevisionGridFileUp
         BlameControl.HideCommitInfo();
     }
 
-    private void FileViewer_TopScrollReached(object sender, EventArgs e)
+    private void FileViewer_TopScrollReached(object? sender, EventArgs e)
     {
         DiffFiles.SelectPreviousVisibleItem();
         DiffText.ScrollToBottom();
     }
 
-    private void FileViewer_BottomScrollReached(object sender, EventArgs e)
+    private void FileViewer_BottomScrollReached(object? sender, EventArgs e)
     {
         DiffFiles.SelectNextVisibleItem();
         DiffText.ScrollToTop();
@@ -339,7 +339,7 @@ public partial class RevisionDiffControl : GitModuleControl, IRevisionGridFileUp
             filterFileInGrid: FilterFileInGrid,
             openInFileTreeTab_AsBlame: OpenInFileTreeTab,
             refreshParent: RequestRefresh,
-            getCurrentRevision: () => _revisionGridInfo?.GetRevision(_revisionGridInfo.CurrentCheckout),
+            getCurrentRevision: () => _revisionGridInfo?.GetRevision(_revisionGridInfo.CurrentCheckout)!,
             getLineNumber: () => BlameControl.Visible ? BlameControl.CurrentFileLine : DiffText.CurrentFileLine,
             getSelectedText: DiffText.GetSelectedText,
             getSupportLinePatching: () => DiffText.SupportLinePatching);
@@ -382,9 +382,9 @@ public partial class RevisionDiffControl : GitModuleControl, IRevisionGridFileUp
         base.Dispose(disposing);
     }
 
-    private string DescribeRevision(ObjectId? objectId, int maxLength = 0)
+    private string DescribeRevision(ObjectId objectId, int maxLength = 0)
     {
-        if (objectId is null)
+        if (objectId.IsZero)
         {
             // No parent at all, present as working directory
             return ResourceManager.TranslatedStrings.Workspace;
@@ -406,7 +406,7 @@ public partial class RevisionDiffControl : GitModuleControl, IRevisionGridFileUp
     {
         loadFileContent = Task.CompletedTask;
 
-        FileStatusItem prevItem = DiffFiles.SelectedItem;
+        FileStatusItem? prevItem = DiffFiles.SelectedItem;
         selectedItem = DiffFiles.SelectNextItem(searchBackward, loop, notify: false);
         if (selectedItem is null || (!loop && selectedItem == prevItem))
         {
@@ -450,10 +450,23 @@ public partial class RevisionDiffControl : GitModuleControl, IRevisionGridFileUp
             BlameControl.Focus();
         }
 
-        GitRevision rev = DiffFiles.SelectedItem.SecondRevision.IsArtificial
-            ? _revisionGridInfo.GetActualRevision(_revisionGridInfo.CurrentCheckout)
-            : DiffFiles.SelectedItem.SecondRevision;
-        await BlameControl.LoadBlameAsync(rev, children: null, DiffFiles.SelectedItem.Item.Name, _revisionGridInfo, revisionGridFileUpdate: this,
+        GitRevision? rev;
+        if (!DiffFiles.SelectedItem.SecondRevision.IsArtificial)
+        {
+            rev = DiffFiles.SelectedItem.SecondRevision;
+        }
+        else if (_revisionGridInfo?.CurrentCheckout.IsZero is false)
+        {
+            rev = _revisionGridInfo.GetActualRevision(_revisionGridInfo.CurrentCheckout);
+        }
+        else
+        {
+            // There is no commit to blame yet (e.g. a repository without commits), git would fail
+            await ShowSelectedFileDiffAsync(ensureNoSwitchToFilter, line);
+            return;
+        }
+
+        await BlameControl.LoadBlameAsync(rev!, children: null, DiffFiles.SelectedItem.Item.Name, _revisionGridInfo, revisionGridFileUpdate: this,
             controlToMask: null, DiffText.Encoding, line, cancellationTokenSequence: _viewChangesSequence);
     }
 
@@ -615,11 +628,11 @@ public partial class RevisionDiffControl : GitModuleControl, IRevisionGridFileUp
             return;
         }
 
-        if (IsFileTreeMode || AppSettings.UseDiffViewerForBlame.Value)
+        if (IsFileTreeMode || AppSettings.UseDiffViewerForBlame)
         {
             int? line = DiffText.Visible ? DiffText.CurrentFileLine : BlameControl.CurrentFileLine;
             DiffFiles.tsmiBlame.Checked = !DiffFiles.tsmiBlame.Checked;
-            _selectedBlameItem = DiffFiles.tsmiBlame.Checked ? DiffFiles.SelectedItem.Item : null;
+            _selectedBlameItem = DiffFiles.tsmiBlame.Checked ? DiffFiles.SelectedItem!.Item : null;
             ShowSelectedFile(ensureNoSwitchToFilter: true, line);
             return;
         }
@@ -678,7 +691,7 @@ public partial class RevisionDiffControl : GitModuleControl, IRevisionGridFileUp
     {
         _lastExplicitlySelectedItem = filename;
         _lastExplicitlySelectedItemLine = null;
-        return _revisionGridUpdate.SetSelectedRevision(commitId);
+        return _revisionGridUpdate!.SetSelectedRevision(commitId);
     }
 
     internal TestAccessor GetTestAccessor()

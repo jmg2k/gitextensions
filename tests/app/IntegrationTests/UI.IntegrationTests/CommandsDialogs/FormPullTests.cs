@@ -1,5 +1,4 @@
 ﻿using CommonTestUtils;
-using FluentAssertions;
 using GitCommands;
 using GitExtensions.Extensibility.Git;
 using GitUI;
@@ -11,10 +10,10 @@ namespace GitExtensions.UITests.CommandsDialogs;
 public class FormPullTests
 {
     // Created once for the fixture
-    private ReferenceRepository _referenceRepository;
+    private ReferenceRepository _referenceRepository = null!;
 
     // Created once for each test
-    private GitUICommands _commands;
+    private GitUICommands _commands = null!;
     private GitPullAction _originalDefaultPullAction;
     private GitPullAction _originalFormPullAction;
     private bool _originalAutoStash;
@@ -33,9 +32,9 @@ public class FormPullTests
     [TearDown]
     public void TearDown()
     {
-        AppSettings.DefaultPullAction = _originalDefaultPullAction;
-        AppSettings.FormPullAction = _originalFormPullAction;
-        AppSettings.AutoStash = _originalAutoStash;
+        AppSettings.DefaultPullAction.Value = _originalDefaultPullAction;
+        AppSettings.FormPullAction.Value = _originalFormPullAction;
+        AppSettings.AutoStash.Value = _originalAutoStash;
 
         _referenceRepository.Dispose();
     }
@@ -53,7 +52,7 @@ public class FormPullTests
 
                 accessor.Title.Should().StartWith(expected);
             },
-            null, null,
+            null!, null!,
             //// select an action different from Merge
             GitPullAction.FetchAll);
     }
@@ -71,7 +70,7 @@ public class FormPullTests
 
                 accessor.Title.Should().StartWith(expected);
             },
-            null, null,
+            null!, null!,
             //// select an action different from Rebase
             GitPullAction.FetchAll);
     }
@@ -89,7 +88,7 @@ public class FormPullTests
 
                 accessor.Title.Should().StartWith(expected);
             },
-            null, null,
+            null!, null!,
             //// select an action different from None/fetch
             GitPullAction.Merge);
     }
@@ -104,7 +103,7 @@ public class FormPullTests
         bool mergeChecked, bool pruneRemoteBranches, bool pruneRemoteBranchesAndTags, bool rebaseChecked, bool fetchChecked, bool autoStashChecked, bool pruneRemoteBranchesEnabled, bool pruneRemoteBranchesAndTagsEnabled)
     {
         GitPullAction defaultPullAction = AppSettings.DefaultPullAction;
-        AppSettings.DefaultPullAction = GitPullAction.Merge;
+        AppSettings.DefaultPullAction.Value = GitPullAction.Merge;
         RunFormTest(
             form =>
             {
@@ -124,10 +123,10 @@ public class FormPullTests
                 }
                 finally
                 {
-                    AppSettings.DefaultPullAction = defaultPullAction;
+                    AppSettings.DefaultPullAction.Value = defaultPullAction;
                 }
             },
-            null, null, pullAction);
+            null!, null!, pullAction);
     }
 
     [TestCase(GitPullAction.None, true, false, false, false, false, false, false, false)]
@@ -139,7 +138,7 @@ public class FormPullTests
     public void Should_use_user_DefaultPullAction_pull_action_None(GitPullAction pullAction,
         bool mergeChecked, bool pruneRemoteBranches, bool pruneRemoteBranchesAndTags, bool rebaseChecked, bool fetchChecked, bool autoStashChecked, bool pruneRemoteBranchesEnabled, bool pruneRemoteBranchesAndTagsEnabled)
     {
-        AppSettings.DefaultPullAction = pullAction;
+        AppSettings.DefaultPullAction.Value = pullAction;
 
         RunFormTest(
             form =>
@@ -156,7 +155,7 @@ public class FormPullTests
                 accessor.PruneTags.Enabled.Should().Be(pruneRemoteBranchesAndTagsEnabled);
                 accessor.Remotes.Text.Should().Be("[ All ]");
             },
-            null, null, GitPullAction.None);
+            null!, null!, GitPullAction.None);
     }
 
     [TestCase(true, false, false, GitPullAction.Merge)]
@@ -175,9 +174,9 @@ public class FormPullTests
 
                 accessor.UpdateSettingsDuringPull();
 
-                AppSettings.FormPullAction.Should().Be(expectedFormPullAction);
+                AppSettings.FormPullAction.Value.Should().Be(expectedFormPullAction);
             },
-            null, null,
+            null!, null!,
             //// select an action different from None/fetch
             GitPullAction.Merge);
     }
@@ -194,14 +193,14 @@ public class FormPullTests
 
                 accessor.UpdateSettingsDuringPull();
 
-                AppSettings.AutoStash.Should().Be(autoStashChecked);
+                AppSettings.AutoStash.Value.Should().Be(autoStashChecked);
             },
-            null, null,
+            null!, null!,
             //// select an action different from None/fetch
             GitPullAction.Merge);
     }
 
-    private void RunFormTest(Action<FormPull> testDriver, string remoteBranch, string remote, GitPullAction pullAction)
+    private void RunFormTest(Action<FormPull> testDriver, string? remoteBranch, string? remote, GitPullAction pullAction)
     {
         RunFormTest(
             form =>
@@ -212,13 +211,13 @@ public class FormPullTests
             remoteBranch, remote, pullAction);
     }
 
-    private void RunFormTest(Func<FormPull, Task> testDriverAsync, string remoteBranch, string remote, GitPullAction pullAction)
+    private void RunFormTest(Func<FormPull, Task> testDriverAsync, string? remoteBranch, string? remote, GitPullAction pullAction)
     {
         UITest.RunForm(
             () =>
             {
                 // False because we haven't performed any actions
-                ClassicAssert.False(_commands.StartPullDialog(owner: null, remoteBranch: remoteBranch, remote: remote, pullAction: pullAction));
+                _commands.StartPullDialog(owner: null, remoteBranch: remoteBranch, remote: remote, pullAction: pullAction).Should().BeFalse();
             },
             testDriverAsync);
     }

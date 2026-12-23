@@ -1,6 +1,778 @@
 ﻿Changelog
 =========
 
+### Version v7.3.0 (22 Dec 2026)
+
+#### Changes:
+* [#13549] fix(YamlDotNet): update due to vulnerability
+* [#13548] perf(repo menu): do not start git for a repository folder that is missing
+* [#13545] feat(clone): support partial clone filters (blobless and treeless)
+* [#13544] perf(left panel): fill the tree sooner after a refresh
+* [#13543] perf(repo menu): update branch names off the UI thread
+* [#13542] fix(conflicts): do not change the process current directory
+* [#13541] test(CommitInfo): do not open a real browser from MockLinkFactory
+* [#13540] fix(BugReporter): do not decode the executable path as the error payload
+* [#13539] fix(revision grid): properly cancel loading
+* [#13538] feat(SessionRefsFilters): add to settings page
+* [#13536] Add Diffoniq as a diff tool
+* [#13533] fix(mintty): do not trigger refresh of main window too early
+* [#13527] perf(RevisionGraph): raise ancestor scores in linear time
+* [#13526] feat(worktree): make the worktrees dialog easier to use
+* [#13525] feat(process status): display progress in title
+* [#13523] test: make RecentRepoSplitterTests independent of TEMP
+* [#13522] fix(ci): transition labels for Copilot PR reviews
+* [#13521] fix(UIReporter): recurse exceptions for assemblies
+* [#13518] fix(ci): handle fork review labels through a trusted workflow
+* [#13516] test(ProcessUntil): enable Application.Idle to fire
+* [#13514] feat(worktree): show branches checked out in a worktree
+* [#13513] ci(GHA): add "needs: author feedback" on non-approving, non-positive review
+* [#13509] feat(GitModule): overload HandleConflictSelectSide for backward compatibility
+* [#13508] feat(push): filter branches by name in the multi-branch dialog
+* [#13503] fix: redirect output for difftool
+* [#13498] feat(syntax highlighting): improve fsharp
+* [#13497] fix(gitlab): do not crash on missing or invalid InstanceUrl
+* [#13493] fix(RevisionReader): skip additional gitlog record
+* [#13486] chore(AppSettings): move categorized settings to separate files
+* [#13482] fix(submodules): show the sha instead of an exception for an unavailable submodule in the diff
+* [#13481] feat(FileViewer): make the max diff file size configurable
+* [#13480] fix(blame): save and restore the blame splitter position
+* [#13479] fix(difftastic): improve the side-by-side diff width guessing
+* [#13477] feat(rebase): default to --autosquash for interactive rebase
+* [#13475] fix(ssh): do not pin the repo directory as the PuTTY pageant working directory
+* [#13468] build: adapt CI to current tool versions
+* [#13467] fix(merge): offer commit dialog after a squash merge
+* [#13464] docs: document the git-worktree convention for parallel work
+* [#13461] perf(worktree): parallelize existence checks and share worktree list
+* [#13457] fix: correct file name casing for case-sensitive file systems
+* [#13453] fix(IndexWatcher): Ignore the index refresh by the own git status
+* [#13451] fix(stash): Fit buttons at larger Windows text sizes
+* [#13450] feat(left panel): Show bisect refs in a Bisect root node
+* [#13449] fix(worktree): Let git remove worktrees so WSL symlinks are handled
+* [#13448] fix(BuildReport): create the WebBrowser only when the report is shown
+* [#13443] feat(git config): add core.untrackedcache & core.fsmonitor
+* [#13442] fix(GitStatusMonitor): ignore cookie files of git fsmonitor--daemon
+* [#13440] fix(GitModule): ignore git fsmonitor--daemon in IsRunningGitProcess
+* [#13439] fix(BackgroundFetch): do not accumulate git exit pollers
+* [#13435] feat(FileViewer): add Stage/Unstage/Reset hunk commands
+* [#13434] Feature/textbox word boundaries
+* [#13433] Open the Diff dialog for two revisions from the command line
+* [#13431] test: accept TaskCanceledException in ExecuteAsync timeout test
+* [#13430] feat(RevisionGrid): draw bisect ref labels in addition to icons
+* [#13429] fix(build): do not reference the vulnerable ILCompiler in set_version_to.cs
+* [#13427] feat(IndexWatcher): detect unreported ref and index changes in WSL on activation
+* [#13423] fix(RevisionDiff): show the diff instead of blame if there is no commit yet
+* [#13421] fix(RevisionGrid): draw the bisect good/bad icons again
+* [#13420] feat(DeleteUnusedBranches): offer agent session refs for deletion
+* [#13417] test(FormCommit): wait for the initial status load in two tests
+* [#13416] perf(difftools): cache the parsed tools as a sorted set
+* [#13414] fix(file list): replace failing BeginInvoke on close settings
+* [#13412] perf(PathUtil): avoid exception on rel path "."
+* [#13411] refactor(NodeBase): clarify init of properties Nodes & TreeViewNode
+* [#13409] fix(VS integration): automatically retry once
+* [#13408] perf(left panel): paint the window before the tree view is filled
+* [#13406] test: make FilterInfo tests pass regardless of sequence
+* [#13404] test: simplify FilterInfo test args
+* [#13402] feat(refs filter): exclude configurable agentic session refs
+* [#13396] ci: do not cancel master & release builds
+* [#13384] perf: avoid some string & array allocations when parsing settings
+* [#13383] perf(left panel): do not block UI thread while loading remotes
+* [#13380] fix(file list): apply git config showuntrackedfiles
+* [#13377] feat(settings pages): restore chosen settings layer
+* [#13375] feat: add "Edit commit by creating a fixup commit and squash-rebase..."
+* [#13374] feat(git config): add pull.ff=only & status.showuntrackedfiles
+* [#13373] feat(mintty console): keyboard integration
+* [#13372] fix(worktree btn): never hide if no worktrees
+* [#13368] fix(VS Studio integration): run in UI thread
+* [#13367] feat(path shortening): distinguish filesystems
+* [#13366] fix(conflicts): name temporary merge files like git-mergetool does
+* [#13358] feat(revision grid): filter out agent session refs
+* [#13353] fix(commit): keep status bar height when staging
+* [#13347] perf(file-list): batch expansion when selecting all files
+* [#13345] feat(conflicts): offer a diff when the local or remote version is missing
+* [#13344] fix(scripts settings): do not crash when committing the icon while rebinding
+* [#13342] fix(IndexWatcher): do not mark the refresh button dirty by stale notifications
+* [#13340] fix(RevisionGrid): let Esc reach the hotkeys if there is nothing to close
+* [#13338] feat(revision grid): replace remote name with icon if has unique color and saves space
+* [#13335] fix(recovery): don't crash on unreadable lost object
+* [#13332] fix(ui): fit FormRemotes and FormClone at larger Windows text sizes
+* [#13331] fix(conflicts): honour Cancel and stop the stale apply-to-all preference
+* [#13329] fix(gpg): do not let a stale GPG verification overwrite a newer one
+* [#13328] fix(shell): prefer a configured LinuxToolsDir and usr/bin over bin
+* [#13327] fix(TextEditor): integrate ICSharpCode submodule fix
+* [#13326] fix(worktree): never offer to delete the main worktree
+* [#13325] fix(settings): dispose the settings caches the dialog owns
+* [#13324] fix(branches): normalise the characters Windows cannot store a ref in
+* [#13323] fix(commit): do not scroll the file lists when a click returns the focus
+* [#13322] fix(commit): restore the splitters of an enlarged window
+* [#13321] fix(filter): offer simplifying the merges only along with the full history
+* [#13320] fix(conflicts): do not cut off the captions of the banner buttons
+* [#13319] fix(command log): repaint the list while a command is running
+* [#13318] fix(GitHub): integrate Github submodule fix
+* [#13317] fix(dialogs): let Esc dismiss the remaining yes/no task dialogs
+* [#13316] feat(clone): remember whether the submodules shall be initialized
+* [#13312] fix(shell): look for sh and bash below the git installation directory
+* [#13311] fix(diff): do not run git after the repository was closed
+* [#13310] fix(stash): fit the buttons when the system font is enlarged
+* [#13309] fix(conflicts): always name the file the solve conflict dialog is about
+* [#13308] fix(ProxySwitcher): do not fail to unset a proxy which is not set
+* [#13307] fix(AzureDevOps): do not let the background poller prompt for credentials
+* [#13306] fix(avatars): do not dispose cached images which are still displayed
+* [#13305] fix(theming): copy a bitmap eagerly before adapting its lightness
+* [#13304] fix(GPG): do not report a commit as unsigned before it was verified
+* [#13303] fix(FileStatusList): stop the throttled filtering when the control is disposed
+* [#13301] fix: do not offer to delete new files when nothing can be deleted
+* [#13300] fix(settings): keep a settings file which could not be read
+* [#13299] fix(askpass): recognise the host key prompt of current OpenSSH
+* [#13298] fix(ConEmu): do not submit the prompt before the change directory command
+* [#13297] fix(RevisionGrid): update the tooltip when the hovered cell changes
+* [#13296] fix(merge): request a fast forward explicitly
+* [#13295] fix(diff): let Esc dismiss the reset selected lines confirmation
+* [#13294] fix(diff): offer line patching for a copied file, not only for a new one
+* [#13293] perf(diff): reuse the cached brushes for the diff line number margin
+* [#13292] fix(FormCommit): clear the submodule flag when unstaging a new submodule
+* [#13290] fix(submodules): do not crash if a .gitmodules entry lacks its path key
+* [#13289] fix(FormGoToCommit): let Shift+Tab focus the tag and branch combo boxes
+* [#13281] fix(ref context menu): improve filter
+* [#13279] fix(build): create portable package as portable
+* [#13277] feat(revision links): support empty search pattern
+* [#13274] fix(WSL): resolve worktree gitdir to \\wsl$ UNC path
+* [#13271] fix(wsl): exec git directly instead of routing through the distro shell
+* [#13269] build(SourceLink.GitHub): mark build-time-only
+* [#13268] build: update Microsoft.SourceLink.GitHub
+* [#13261] fix(commit): adapt minimum height of commit panel
+* [#13258] fix(VS integration): support prerelease versions
+* [#13255] fix(revision links): avoid stale remote
+* [#13252] fix(ManagedExtensibility): use correct load func
+* [#13245] feat(revision grid): hide Copilot App checkpoint refs
+* [#13244] fix(installer): remove per user install
+* [#13243] feat(rebase): auto-continue on rerere applied
+* [#13242] feat(commit message): add "Word wrap" to context menu
+* [#13241] fix(ManagedExtensibility): switch to recommended function
+* [#13239] ci(app-release): revert to branch based build
+* [#13235] feat(AI prompt with diff): add copy to clipboard
+* [#13222] fix: clarify IGitRef MergeWith
+* [#13220] fix: remove ConfigureRemotes
+* [#13216] fix(git config): honour includeIf overrides in scoped settings
+* [#13208] refactor(AppSettings): ease usage of ISetting<T>
+* [#13201] feat(FileViewer): display .webp and .avif images
+* [#13183] perf: avoid some string allocations by using spans instead
+* [#13063] feat: highlight graph lanes on branch label hover
+
+
+[#13549]:https://github.com/gitextensions/gitextensions/pull/13549
+[#13548]:https://github.com/gitextensions/gitextensions/pull/13548
+[#13545]:https://github.com/gitextensions/gitextensions/pull/13545
+[#13544]:https://github.com/gitextensions/gitextensions/pull/13544
+[#13543]:https://github.com/gitextensions/gitextensions/pull/13543
+[#13542]:https://github.com/gitextensions/gitextensions/pull/13542
+[#13541]:https://github.com/gitextensions/gitextensions/pull/13541
+[#13540]:https://github.com/gitextensions/gitextensions/pull/13540
+[#13539]:https://github.com/gitextensions/gitextensions/pull/13539
+[#13538]:https://github.com/gitextensions/gitextensions/pull/13538
+[#13536]:https://github.com/gitextensions/gitextensions/pull/13536
+[#13533]:https://github.com/gitextensions/gitextensions/pull/13533
+[#13527]:https://github.com/gitextensions/gitextensions/pull/13527
+[#13526]:https://github.com/gitextensions/gitextensions/pull/13526
+[#13525]:https://github.com/gitextensions/gitextensions/pull/13525
+[#13523]:https://github.com/gitextensions/gitextensions/pull/13523
+[#13522]:https://github.com/gitextensions/gitextensions/pull/13522
+[#13521]:https://github.com/gitextensions/gitextensions/pull/13521
+[#13518]:https://github.com/gitextensions/gitextensions/pull/13518
+[#13516]:https://github.com/gitextensions/gitextensions/pull/13516
+[#13514]:https://github.com/gitextensions/gitextensions/pull/13514
+[#13513]:https://github.com/gitextensions/gitextensions/pull/13513
+[#13509]:https://github.com/gitextensions/gitextensions/pull/13509
+[#13508]:https://github.com/gitextensions/gitextensions/pull/13508
+[#13503]:https://github.com/gitextensions/gitextensions/pull/13503
+[#13498]:https://github.com/gitextensions/gitextensions/pull/13498
+[#13497]:https://github.com/gitextensions/gitextensions/pull/13497
+[#13493]:https://github.com/gitextensions/gitextensions/pull/13493
+[#13486]:https://github.com/gitextensions/gitextensions/pull/13486
+[#13482]:https://github.com/gitextensions/gitextensions/pull/13482
+[#13481]:https://github.com/gitextensions/gitextensions/pull/13481
+[#13480]:https://github.com/gitextensions/gitextensions/pull/13480
+[#13479]:https://github.com/gitextensions/gitextensions/pull/13479
+[#13477]:https://github.com/gitextensions/gitextensions/pull/13477
+[#13475]:https://github.com/gitextensions/gitextensions/pull/13475
+[#13468]:https://github.com/gitextensions/gitextensions/pull/13468
+[#13467]:https://github.com/gitextensions/gitextensions/pull/13467
+[#13464]:https://github.com/gitextensions/gitextensions/pull/13464
+[#13461]:https://github.com/gitextensions/gitextensions/pull/13461
+[#13457]:https://github.com/gitextensions/gitextensions/pull/13457
+[#13453]:https://github.com/gitextensions/gitextensions/pull/13453
+[#13451]:https://github.com/gitextensions/gitextensions/pull/13451
+[#13450]:https://github.com/gitextensions/gitextensions/pull/13450
+[#13449]:https://github.com/gitextensions/gitextensions/pull/13449
+[#13448]:https://github.com/gitextensions/gitextensions/pull/13448
+[#13443]:https://github.com/gitextensions/gitextensions/pull/13443
+[#13442]:https://github.com/gitextensions/gitextensions/pull/13442
+[#13440]:https://github.com/gitextensions/gitextensions/pull/13440
+[#13439]:https://github.com/gitextensions/gitextensions/pull/13439
+[#13435]:https://github.com/gitextensions/gitextensions/pull/13435
+[#13434]:https://github.com/gitextensions/gitextensions/pull/13434
+[#13433]:https://github.com/gitextensions/gitextensions/pull/13433
+[#13431]:https://github.com/gitextensions/gitextensions/pull/13431
+[#13430]:https://github.com/gitextensions/gitextensions/pull/13430
+[#13429]:https://github.com/gitextensions/gitextensions/pull/13429
+[#13427]:https://github.com/gitextensions/gitextensions/pull/13427
+[#13423]:https://github.com/gitextensions/gitextensions/pull/13423
+[#13421]:https://github.com/gitextensions/gitextensions/pull/13421
+[#13420]:https://github.com/gitextensions/gitextensions/pull/13420
+[#13417]:https://github.com/gitextensions/gitextensions/pull/13417
+[#13416]:https://github.com/gitextensions/gitextensions/pull/13416
+[#13414]:https://github.com/gitextensions/gitextensions/pull/13414
+[#13412]:https://github.com/gitextensions/gitextensions/pull/13412
+[#13411]:https://github.com/gitextensions/gitextensions/pull/13411
+[#13409]:https://github.com/gitextensions/gitextensions/pull/13409
+[#13408]:https://github.com/gitextensions/gitextensions/pull/13408
+[#13406]:https://github.com/gitextensions/gitextensions/pull/13406
+[#13404]:https://github.com/gitextensions/gitextensions/pull/13404
+[#13402]:https://github.com/gitextensions/gitextensions/pull/13402
+[#13396]:https://github.com/gitextensions/gitextensions/pull/13396
+[#13384]:https://github.com/gitextensions/gitextensions/pull/13384
+[#13383]:https://github.com/gitextensions/gitextensions/pull/13383
+[#13380]:https://github.com/gitextensions/gitextensions/pull/13380
+[#13377]:https://github.com/gitextensions/gitextensions/pull/13377
+[#13375]:https://github.com/gitextensions/gitextensions/pull/13375
+[#13374]:https://github.com/gitextensions/gitextensions/pull/13374
+[#13373]:https://github.com/gitextensions/gitextensions/pull/13373
+[#13372]:https://github.com/gitextensions/gitextensions/pull/13372
+[#13368]:https://github.com/gitextensions/gitextensions/pull/13368
+[#13367]:https://github.com/gitextensions/gitextensions/pull/13367
+[#13366]:https://github.com/gitextensions/gitextensions/pull/13366
+[#13358]:https://github.com/gitextensions/gitextensions/pull/13358
+[#13353]:https://github.com/gitextensions/gitextensions/pull/13353
+[#13347]:https://github.com/gitextensions/gitextensions/pull/13347
+[#13345]:https://github.com/gitextensions/gitextensions/pull/13345
+[#13344]:https://github.com/gitextensions/gitextensions/pull/13344
+[#13342]:https://github.com/gitextensions/gitextensions/pull/13342
+[#13340]:https://github.com/gitextensions/gitextensions/pull/13340
+[#13338]:https://github.com/gitextensions/gitextensions/pull/13338
+[#13335]:https://github.com/gitextensions/gitextensions/pull/13335
+[#13332]:https://github.com/gitextensions/gitextensions/pull/13332
+[#13331]:https://github.com/gitextensions/gitextensions/pull/13331
+[#13329]:https://github.com/gitextensions/gitextensions/pull/13329
+[#13328]:https://github.com/gitextensions/gitextensions/pull/13328
+[#13327]:https://github.com/gitextensions/gitextensions/pull/13327
+[#13326]:https://github.com/gitextensions/gitextensions/pull/13326
+[#13325]:https://github.com/gitextensions/gitextensions/pull/13325
+[#13324]:https://github.com/gitextensions/gitextensions/pull/13324
+[#13323]:https://github.com/gitextensions/gitextensions/pull/13323
+[#13322]:https://github.com/gitextensions/gitextensions/pull/13322
+[#13321]:https://github.com/gitextensions/gitextensions/pull/13321
+[#13320]:https://github.com/gitextensions/gitextensions/pull/13320
+[#13319]:https://github.com/gitextensions/gitextensions/pull/13319
+[#13318]:https://github.com/gitextensions/gitextensions/pull/13318
+[#13317]:https://github.com/gitextensions/gitextensions/pull/13317
+[#13316]:https://github.com/gitextensions/gitextensions/pull/13316
+[#13312]:https://github.com/gitextensions/gitextensions/pull/13312
+[#13311]:https://github.com/gitextensions/gitextensions/pull/13311
+[#13310]:https://github.com/gitextensions/gitextensions/pull/13310
+[#13309]:https://github.com/gitextensions/gitextensions/pull/13309
+[#13308]:https://github.com/gitextensions/gitextensions/pull/13308
+[#13307]:https://github.com/gitextensions/gitextensions/pull/13307
+[#13306]:https://github.com/gitextensions/gitextensions/pull/13306
+[#13305]:https://github.com/gitextensions/gitextensions/pull/13305
+[#13304]:https://github.com/gitextensions/gitextensions/pull/13304
+[#13303]:https://github.com/gitextensions/gitextensions/pull/13303
+[#13301]:https://github.com/gitextensions/gitextensions/pull/13301
+[#13300]:https://github.com/gitextensions/gitextensions/pull/13300
+[#13299]:https://github.com/gitextensions/gitextensions/pull/13299
+[#13298]:https://github.com/gitextensions/gitextensions/pull/13298
+[#13297]:https://github.com/gitextensions/gitextensions/pull/13297
+[#13296]:https://github.com/gitextensions/gitextensions/pull/13296
+[#13295]:https://github.com/gitextensions/gitextensions/pull/13295
+[#13294]:https://github.com/gitextensions/gitextensions/pull/13294
+[#13293]:https://github.com/gitextensions/gitextensions/pull/13293
+[#13292]:https://github.com/gitextensions/gitextensions/pull/13292
+[#13290]:https://github.com/gitextensions/gitextensions/pull/13290
+[#13289]:https://github.com/gitextensions/gitextensions/pull/13289
+[#13281]:https://github.com/gitextensions/gitextensions/pull/13281
+[#13279]:https://github.com/gitextensions/gitextensions/pull/13279
+[#13277]:https://github.com/gitextensions/gitextensions/pull/13277
+[#13274]:https://github.com/gitextensions/gitextensions/pull/13274
+[#13271]:https://github.com/gitextensions/gitextensions/pull/13271
+[#13269]:https://github.com/gitextensions/gitextensions/pull/13269
+[#13268]:https://github.com/gitextensions/gitextensions/pull/13268
+[#13261]:https://github.com/gitextensions/gitextensions/pull/13261
+[#13258]:https://github.com/gitextensions/gitextensions/pull/13258
+[#13255]:https://github.com/gitextensions/gitextensions/pull/13255
+[#13252]:https://github.com/gitextensions/gitextensions/pull/13252
+[#13245]:https://github.com/gitextensions/gitextensions/pull/13245
+[#13244]:https://github.com/gitextensions/gitextensions/pull/13244
+[#13243]:https://github.com/gitextensions/gitextensions/pull/13243
+[#13242]:https://github.com/gitextensions/gitextensions/pull/13242
+[#13241]:https://github.com/gitextensions/gitextensions/pull/13241
+[#13239]:https://github.com/gitextensions/gitextensions/pull/13239
+[#13235]:https://github.com/gitextensions/gitextensions/pull/13235
+[#13222]:https://github.com/gitextensions/gitextensions/pull/13222
+[#13220]:https://github.com/gitextensions/gitextensions/pull/13220
+[#13216]:https://github.com/gitextensions/gitextensions/pull/13216
+[#13208]:https://github.com/gitextensions/gitextensions/pull/13208
+[#13201]:https://github.com/gitextensions/gitextensions/pull/13201
+[#13183]:https://github.com/gitextensions/gitextensions/pull/13183
+[#13063]:https://github.com/gitextensions/gitextensions/pull/13063
+
+
+### Version v7.2.1 (18 Aug 2026)
+
+#### Changes:
+* [#13238] fix(TextAreaControl): measure glyph width
+* [#13236] feat(issue-triage): close legacy runtime loading reports
+* [#13234] feat(plugins): validate compatibility on load
+* [#13230] fix(scripts): avoid crash by outdated plugins
+* [#13225] fix(bug reporter): remove wrong configuration
+* [#13221] feat(cross-platform): add names of diff/merge tools
+* [#13219] fix(push reject): ignore ANSI escape sequences
+* [#13214] fix: three cross-platform fixes for HOME, the avatar cache path and meld
+* [#13210] ci(pr-automation): set appropriate permissions for updating PRs
+* [#13209] fix(cancellation): Pass cancellation tokens to awaited tasks
+* [#13206] fix(push button): restore color if not behind
+* [#13203] perf(clone): choose Windows / WSL git according to destination directory
+* [#13199] Limit reset check to scope of documentation to "not loose commits"
+* [#13182] ci: only clear no-recent-activity label on author response
+* [#13180] fix(worktree): normalise new branch name and offer to switch after create
+* [#13174] Preserve anchored repositories when trimming recent repository history
+* [#13168] Push ShellProvider into DI
+* [#13165] docs: add DAG (Docs-Augmented Generation) agent documentation
+* [#13163] feat(confirmations): Add in-dialog "Don't show again" checkbox
+* [#13116] ci: harden build workflow and fix test-report gating
+* [#13103] fix-issue-12926-camel-humps-1865650694615130258
+* [#12985] chore(rebase): Bypass false debug assertion
+
+
+[#13238]:https://github.com/gitextensions/gitextensions/pull/13238
+[#13236]:https://github.com/gitextensions/gitextensions/pull/13236
+[#13234]:https://github.com/gitextensions/gitextensions/pull/13234
+[#13230]:https://github.com/gitextensions/gitextensions/pull/13230
+[#13225]:https://github.com/gitextensions/gitextensions/pull/13225
+[#13221]:https://github.com/gitextensions/gitextensions/pull/13221
+[#13219]:https://github.com/gitextensions/gitextensions/pull/13219
+[#13214]:https://github.com/gitextensions/gitextensions/pull/13214
+[#13210]:https://github.com/gitextensions/gitextensions/pull/13210
+[#13209]:https://github.com/gitextensions/gitextensions/pull/13209
+[#13206]:https://github.com/gitextensions/gitextensions/pull/13206
+[#13203]:https://github.com/gitextensions/gitextensions/pull/13203
+[#13199]:https://github.com/gitextensions/gitextensions/pull/13199
+[#13182]:https://github.com/gitextensions/gitextensions/pull/13182
+[#13180]:https://github.com/gitextensions/gitextensions/pull/13180
+[#13174]:https://github.com/gitextensions/gitextensions/pull/13174
+[#13168]:https://github.com/gitextensions/gitextensions/pull/13168
+[#13165]:https://github.com/gitextensions/gitextensions/pull/13165
+[#13163]:https://github.com/gitextensions/gitextensions/pull/13163
+[#13116]:https://github.com/gitextensions/gitextensions/pull/13116
+[#13103]:https://github.com/gitextensions/gitextensions/pull/13103
+[#12985]:https://github.com/gitextensions/gitextensions/pull/12985
+
+
+### Version v7.2.0 (10 Jul 2026)
+
+#### Changes:
+* [#13159] fix: unblock UI thread while awaiting merge tool
+* [#13158] perf: make classes sealed
+* [#13154] fix(ISetting): read and store bool in lowercase
+* [#13150] ci(cla-check): Reject "noreply" email
+* [#13148] Do not show merge commit editor when there are no errors
+* [#13147] feat(.gitignore): Support single selected folder
+* [#13145] Fix unhandled exception when selecting non-TrueType font in Appearance settings
+* [#13143] fix: checkout branch --track
+* [#13139] Avoid some string allocations, plus some collection tweaks
+* [#13138] fix(Reset changes): Restrict to working dir
+* [#13137] feat(RevisionGrid): Preview amend on Ctrl+click
+* [#13135] build(translation): Verify Transifex base files
+* [#13134] fix: dispose Process handles
+* [#13133] feat(RevisionGrid): Improve label hover hit-test
+* [#13129] fix(FormCommit): Avoid empty diff on multi-selection
+* [#13117] fix: remove unused UxTheme native methods
+* [#13104] feat(RevisionGrid): Draw ahead/behind info; adapt tag shape
+* [#13064] feat: hide fetch-all UI when there is only one remote
+
+
+[#13159]:https://github.com/gitextensions/gitextensions/pull/13159
+[#13158]:https://github.com/gitextensions/gitextensions/pull/13158
+[#13154]:https://github.com/gitextensions/gitextensions/pull/13154
+[#13150]:https://github.com/gitextensions/gitextensions/pull/13150
+[#13148]:https://github.com/gitextensions/gitextensions/pull/13148
+[#13147]:https://github.com/gitextensions/gitextensions/pull/13147
+[#13145]:https://github.com/gitextensions/gitextensions/pull/13145
+[#13143]:https://github.com/gitextensions/gitextensions/pull/13143
+[#13139]:https://github.com/gitextensions/gitextensions/pull/13139
+[#13138]:https://github.com/gitextensions/gitextensions/pull/13138
+[#13137]:https://github.com/gitextensions/gitextensions/pull/13137
+[#13135]:https://github.com/gitextensions/gitextensions/pull/13135
+[#13134]:https://github.com/gitextensions/gitextensions/pull/13134
+[#13133]:https://github.com/gitextensions/gitextensions/pull/13133
+[#13129]:https://github.com/gitextensions/gitextensions/pull/13129
+[#13117]:https://github.com/gitextensions/gitextensions/pull/13117
+[#13104]:https://github.com/gitextensions/gitextensions/pull/13104
+[#13064]:https://github.com/gitextensions/gitextensions/pull/13064
+
+
+### Version v7.1.0 (14 Jun 2026)
+
+#### Changes:
+* [#13115] ci: convert FabricBot automation to GitHub Actions
+* [#13114] ci: add CLA sign-off check workflow for pull requests
+* [#13111] fix: copilot to mention extensibility changes in reviews
+* [#13108] Avoid some heap allocations
+* [#13107] Make private & internal classes sealed, plus some collection tweaks
+* [#13095] feat(FormFixHome): Detect alternative global git config
+* [#13035] Implement Mintty console emulator support
+
+
+[#13115]:https://github.com/gitextensions/gitextensions/pull/13115
+[#13114]:https://github.com/gitextensions/gitextensions/pull/13114
+[#13111]:https://github.com/gitextensions/gitextensions/pull/13111
+[#13108]:https://github.com/gitextensions/gitextensions/pull/13108
+[#13107]:https://github.com/gitextensions/gitextensions/pull/13107
+[#13095]:https://github.com/gitextensions/gitextensions/pull/13095
+[#13035]:https://github.com/gitextensions/gitextensions/pull/13035
+
+
+### Version v7.0.1 (31 May 2026)
+
+#### Changes:
+* [#13090] fix(SubmoduleHelpers): Support quoted filenames
+* [#13087] fix(StartFileHistoryDialog): Add missing call
+* [#13084] refactor(AppSettings): Replace dynamic type coercion with baked-in converters
+* [#13049] Optimized StringBuilder usage
+
+
+[#13090]:https://github.com/gitextensions/gitextensions/pull/13090
+[#13087]:https://github.com/gitextensions/gitextensions/pull/13087
+[#13084]:https://github.com/gitextensions/gitextensions/pull/13084
+[#13049]:https://github.com/gitextensions/gitextensions/pull/13049
+
+
+### Version v7.0.0 (25 May 2026)
+
+#### Changes:
+* [#13081] fix(StartFileHistoryDialog): Avoid error popup
+* [#13080] fix(create repo): Pass ServiceProvider
+* [#13077] Fix regex pattern for rejected push detection
+* [#13075] feat: "Reset Changes" and "Commit" working directory context menu (#9…
+* [#13074] fix(remote branch prefix): Allow trailing slash
+* [#13073] fix: Use ReadUnaligned for IsArtificial
+* [#13072] fix(save selected as): Support top-level files
+* [#13062] refactor: Remove nullability of ISetting<T>.Value
+* [#13061] ci: Enable display of test errors
+* [#13058] perf(ObjectId): convert from sealed class to readonly struct
+* [#13057] fix(FileStatusList): Avoid filename truncation to empty
+* [#13054] fix(set_version_to.cs): Add shebang
+* [#13053] perf: Optimize StringBuilder usage
+* [#13048] chore: Remove unused parts of ISetting<T>
+* [#13047] fix: Fixup substition of startIndex by means of slicing
+* [#13046] perf(text editor): Avoid string allocations
+* [#13045] fix(git config): Do not throw on multiple values when not changed
+* [#13044] Removed unneeded Dictionary lookups
+* [#13041]  Use SearchValues to find indexes of chars
+* [#13040] fix(FormPush): Invalidate git config
+* [#13038] feat(revision grid): Condense remote labels
+* [#13037] fix(repo menu): Actually update on revisions loaded
+* [#13034] feat(interactive ref labels): Improve UX
+* [#13032] feat: tooltip for submodules in the left panel
+* [#13031] fix: Make layered settings work
+* [#13027] Adopt fore colors
+* [#13024] Clean console emulation interface
+* [#13019] feat: Compact single-child folder chains in submodule tree
+* [#13018] ci: Upload test reports on failure
+* [#13016] fix: quiet git-reset
+* [#13015] fix: ShowError MessageBoxes in plugins
+* [#13014] feat(view settings): Add button "save as default"  to "diff viewer" settings page
+* [#13009] fix(user scripts): Always provide internal items
+* [#13001] feat(worktree): strip common directory prefix from worktree display names
+* [#12999] feat: auto-detect Azure DevOps for build status and PR creation
+* [#12998] chore: Update ICSharpCode.TextEditor submodule (syntax highlighting for .slnx, .vsconfig, .slnf)
+* [#12997] feat: add Copy path and Show in folder to worktree context menu
+* [#12996] feat(UI): add Shift+MouseWheel horizontal scrolling
+* [#12995] ci: name portable artifact with version and commit hash
+* [#12993] ci: add workflow_run test report for fork PRs
+* [#12992] Allow to have console emulator plugins
+* [#12991] feat(interactive ref labels): Improve UX
+* [#12990] fix(file tree): Avoid split folder
+* [#12989] Allow preconfigure prefix and colour per remote
+* [#12987] refactor: convert JoinableTaskFactory.Run tests to async Task
+* [#12986] ci: exclude test code from SonarQube analysis
+* [#12984] fix(commit):fix hideous resize of status bar when staging
+* [#12983] ci: publish portable archive artifact from GHA workflow
+* [#12982] refactor: modernize test assertions and infrastructure
+* [#12980] feat: scroll revision grid to worktree commit on selection
+* [#12979] ci: avoid duplicate runs on PR branches
+* [#12978] perf(ObjectId): use InlineArray buffer with SIMD operations and vectorized hex conversion
+* [#12976] docs: Fix .NET 10 download link and Windows version requirement in README
+* [#12974] feat(GetSelectedBranch): Reduce noise on WSL failure
+* [#12973] fix!: worktree with Git < 2.36
+* [#12971] perf(ObjectId): use SkipLocalsInit and SearchValues for hex validation
+* [#12970] perf: add ExplicitCapture to regex options where missing
+* [#12969] refactor: remove redundant IExecutable.GetWorkingDirectory() method
+* [#12964] perf: use Path.Join over Path.Combine for known-relative path segments
+* [#12962] feat: handle worktree branches in delete branch dialog
+* [#12961] build: replace FluentAssertions NuGet package with AwesomeAssertions
+* [#12960] fix(test): fix flaky CancellationTokenSequence concurrency test
+* [#12958] chore: remove dead .NET Framework app.config content
+* [#12957] Migrate from Newtonsoft.Json to System.Text.Json
+* [#12956] refactor: replace EnvUtils methods with modern .NET framework equivalents
+* [#12955] refactor: remove dead BinaryFormatter-era serialization code
+* [#12954] refactor: replace StringPool with HashSet alternate lookup for string deduplication
+* [#12953] feat: hide Copilot session checkpoint refs by default
+* [#12952] chore: Null-annotate the whole repo
+* [#12951] feat: add interactive ref labels in revision grid
+* [#12950] fix: auto-match console style to application theme
+* [#12949] chore: add .git-blame-ignore-revs for bulk formatting commits
+* [#12948] feat: Add GitHub Actions build server integration
+* [#12947] Repalce 13rac1/block-fixup-merge-action
+* [#12946] ci: replace AppVeyor with GitHub Actions
+* [#12945] refactor: ban direct MessageBox usage via BannedApiAnalyzers
+* [#12944] build: migrate solution from sln to slnx format
+* [#12943] fix: dark+ update
+* [#12942] feat: tweaked ansi terminal colors
+* [#12941] feat: themeable selection color
+* [#12939] Update SourceLink to fix worktrees in this repo
+* [#12938] fix(TextBoxSilencer): Allow Ctrl+Home/End to navigate to document boundaries
+* [#12937] fix(repo menu): Display hotkeys again
+* [#12936] fix(RevisionGrid): Hide tooltip on app deactivate
+* [#12934] feat(editor): add Zed editor as git editor
+* [#12933] refactor(IGitExecutor): Remove GetSelectedBranch
+* [#12929] fix: nullable ThreadHelper
+* [#12928] fix: load Dashboard once
+* [#12927] feat: add Worktrees to toolbar and navigation tree
+* [#12922] feat(git config): Improve message on unexpected multi-value config
+* [#12921] Repo menu opening
+* [#12920] fix(RegisterPlugins): Perfom using _loadOperations
+* [#12919] fix(EditboxBasedConsoleOutputControl): Avoid NRE
+* [#12915] feat(repo button): Mention Ctrl in tooltip
+* [#12910] build: remove obsolete BitBucket plugin
+* [#12909] fix(output history): Ensure collapsed panels if disabled after showing as panel
+* [#12908] feat(PluginSettingsPage): Add state to exception
+* [#12895] fix remove JiraCommitHintPlugin
+* [#12894] fix: remove obsolete GitFlow plugin
+* [#12893] fix: git 2.53
+* [#12892] fix: gource DownloadFile
+* [#12890] feat(RevisionGridControl): Add tsmiPushBranch
+* [#12877] Copilot UI design guidelines
+* [#12875] Dialogs layout alignment - `FormCreateWorktree`
+* [#12874] fix: prevent initial watermark when control starts focused
+* [#12872] feat(portable): Pinnable to taskbar per folder
+* [#12871] Tests for OsShellUtil
+* [#12869] feat(recent repo list): Improve readability
+* [#12864] Fix/sq warnings
+* [#12863] feat: Add scripts lf/crlf conversion
+* [#12861] feat(FormBrowse): Automatically load body & notes
+* [#12860] refactor `BugReportInvoker` to make it testable
+* [#12859] Allow to disable tooltips in revision grid
+* [#12858] fix(PathFirstComparer): Use InvariantCulture consistently
+* [#12852] fix(dashboard): focus search on start
+* [#12850] feat(BugReportInvoker): Ignore missing runtime DLL on application exit and if repeated
+* [#12841] Fix: Console launch fails when Windows username contains spaces
+* [#12840] feat(user scripts): Support selected folder for "{SelectedRelativePaths}"
+* [#12839] feat(user scripts): Add example for editor integration
+* [#12837] fix: difftool second revision
+* [#12827] feat(update): Adapt download link to OSArchitecture
+* [#12818] fix(FileViewer): Scrollbar visibility & scroll to
+* [#12817] fix(Reset changes): Limit size of popup
+* [#12815] fix(show skip-worktree): Make mnemonic unique
+* [#12811] feat(HotkeySettingsManager): Default hotkeys for GoToFirst/LastParent
+* [#12810] feat(file multi-selection): Display focused file, not nothing
+* [#12806] feat(file encoding): Selectable per file
+* [#12805] feat(assembly loading error): Also detect if wrapped with other exceptions
+* [#12780] Fix statistics plugin not showing line counts
+* [#12778] ci: Build release for x64 and arm64 using GitHub Actions
+* [#12772] Enhances the 'remote repositories' window
+* [#12768] fix: Consistent capitalization of folder "setup"
+* [#12764] style: property for GeneratedRegex
+* [#12763] feat(git-grep): Add regex options to toolbar
+* [#12762] fix: VSTHRD103: Call async methods when in an async method
+* [#12761] Code analysis fixes
+* [#12759] feat(user scripts): Replace all supported arguments always
+* [#12758] fix: ResolveConflicts dialog for choose version
+* [#12757] style(.editorconfig): Add charset = utf-8-bom
+* [#12750] chore: Handle GDI exception in FileStatusListView_DrawNode
+* [#12749] feat(skip-worktree files): Show in Diff tab, show diff
+* [#12745] fix(git status): Update after special rebase
+* [#12740] feat(FormCommit): Make auto-selection of staged optional
+* [#12735] feat(settings): Mention and show env var GIT_CONFIG_GLOBAL
+* [#12734] feat(user scripts): Add argument "{ColumnNumber}"
+* [#12733] fix(PictureBox.OnPaint): Handle exceptions
+* [#12731] fix(FindNextOrOpenWithDifftool): Show "Text not found"
+* [#12730] feat: Add Notes column
+* [#12723] fix: GitGrep toolbar options
+* [#12722] fix(FormCommit): update status for dirty unstaged submodules
+* [#12718] feat(theme): follow Windows app color mode
+* [#12717] fix(RevisionGridControl): NRE on special stashes
+* [#12705] feat(RevisionGraph): Show single child in tooltip
+* [#12703] chore(SettingsPageBase): Remove unused bindings
+* [#12660] feat(repos dropdown): Allow to filter the recent repos
+* [#12659] Show branch name in dashboard and menus for reftable repos
+* [#12647] cleanup  changing GitExtensions.Extensibility
+* [#12596] Add recent repositories to Windows Start menu jump list
+* [#12515] feat!: .net10
+* [#12478] Dynamic commit message template
+* [#12367] Add ComboBoxWatermarkManager for control of ComboBox watermark text
+
+
+[#13081]:https://github.com/gitextensions/gitextensions/pull/13081
+[#13080]:https://github.com/gitextensions/gitextensions/pull/13080
+[#13077]:https://github.com/gitextensions/gitextensions/pull/13077
+[#13075]:https://github.com/gitextensions/gitextensions/pull/13075
+[#13074]:https://github.com/gitextensions/gitextensions/pull/13074
+[#13073]:https://github.com/gitextensions/gitextensions/pull/13073
+[#13072]:https://github.com/gitextensions/gitextensions/pull/13072
+[#13062]:https://github.com/gitextensions/gitextensions/pull/13062
+[#13061]:https://github.com/gitextensions/gitextensions/pull/13061
+[#13058]:https://github.com/gitextensions/gitextensions/pull/13058
+[#13057]:https://github.com/gitextensions/gitextensions/pull/13057
+[#13054]:https://github.com/gitextensions/gitextensions/pull/13054
+[#13053]:https://github.com/gitextensions/gitextensions/pull/13053
+[#13048]:https://github.com/gitextensions/gitextensions/pull/13048
+[#13047]:https://github.com/gitextensions/gitextensions/pull/13047
+[#13046]:https://github.com/gitextensions/gitextensions/pull/13046
+[#13045]:https://github.com/gitextensions/gitextensions/pull/13045
+[#13044]:https://github.com/gitextensions/gitextensions/pull/13044
+[#13041]:https://github.com/gitextensions/gitextensions/pull/13041
+[#13040]:https://github.com/gitextensions/gitextensions/pull/13040
+[#13038]:https://github.com/gitextensions/gitextensions/pull/13038
+[#13037]:https://github.com/gitextensions/gitextensions/pull/13037
+[#13034]:https://github.com/gitextensions/gitextensions/pull/13034
+[#13032]:https://github.com/gitextensions/gitextensions/pull/13032
+[#13031]:https://github.com/gitextensions/gitextensions/pull/13031
+[#13027]:https://github.com/gitextensions/gitextensions/pull/13027
+[#13024]:https://github.com/gitextensions/gitextensions/pull/13024
+[#13019]:https://github.com/gitextensions/gitextensions/pull/13019
+[#13018]:https://github.com/gitextensions/gitextensions/pull/13018
+[#13016]:https://github.com/gitextensions/gitextensions/pull/13016
+[#13015]:https://github.com/gitextensions/gitextensions/pull/13015
+[#13014]:https://github.com/gitextensions/gitextensions/pull/13014
+[#13009]:https://github.com/gitextensions/gitextensions/pull/13009
+[#13001]:https://github.com/gitextensions/gitextensions/pull/13001
+[#12999]:https://github.com/gitextensions/gitextensions/pull/12999
+[#12998]:https://github.com/gitextensions/gitextensions/pull/12998
+[#12997]:https://github.com/gitextensions/gitextensions/pull/12997
+[#12996]:https://github.com/gitextensions/gitextensions/pull/12996
+[#12995]:https://github.com/gitextensions/gitextensions/pull/12995
+[#12993]:https://github.com/gitextensions/gitextensions/pull/12993
+[#12992]:https://github.com/gitextensions/gitextensions/pull/12992
+[#12991]:https://github.com/gitextensions/gitextensions/pull/12991
+[#12990]:https://github.com/gitextensions/gitextensions/pull/12990
+[#12989]:https://github.com/gitextensions/gitextensions/pull/12989
+[#12987]:https://github.com/gitextensions/gitextensions/pull/12987
+[#12986]:https://github.com/gitextensions/gitextensions/pull/12986
+[#12984]:https://github.com/gitextensions/gitextensions/pull/12984
+[#12983]:https://github.com/gitextensions/gitextensions/pull/12983
+[#12982]:https://github.com/gitextensions/gitextensions/pull/12982
+[#12980]:https://github.com/gitextensions/gitextensions/pull/12980
+[#12979]:https://github.com/gitextensions/gitextensions/pull/12979
+[#12978]:https://github.com/gitextensions/gitextensions/pull/12978
+[#12976]:https://github.com/gitextensions/gitextensions/pull/12976
+[#12974]:https://github.com/gitextensions/gitextensions/pull/12974
+[#12973]:https://github.com/gitextensions/gitextensions/pull/12973
+[#12971]:https://github.com/gitextensions/gitextensions/pull/12971
+[#12970]:https://github.com/gitextensions/gitextensions/pull/12970
+[#12969]:https://github.com/gitextensions/gitextensions/pull/12969
+[#12964]:https://github.com/gitextensions/gitextensions/pull/12964
+[#12962]:https://github.com/gitextensions/gitextensions/pull/12962
+[#12961]:https://github.com/gitextensions/gitextensions/pull/12961
+[#12960]:https://github.com/gitextensions/gitextensions/pull/12960
+[#12958]:https://github.com/gitextensions/gitextensions/pull/12958
+[#12957]:https://github.com/gitextensions/gitextensions/pull/12957
+[#12956]:https://github.com/gitextensions/gitextensions/pull/12956
+[#12955]:https://github.com/gitextensions/gitextensions/pull/12955
+[#12954]:https://github.com/gitextensions/gitextensions/pull/12954
+[#12953]:https://github.com/gitextensions/gitextensions/pull/12953
+[#12952]:https://github.com/gitextensions/gitextensions/pull/12952
+[#12951]:https://github.com/gitextensions/gitextensions/pull/12951
+[#12950]:https://github.com/gitextensions/gitextensions/pull/12950
+[#12949]:https://github.com/gitextensions/gitextensions/pull/12949
+[#12948]:https://github.com/gitextensions/gitextensions/pull/12948
+[#12947]:https://github.com/gitextensions/gitextensions/pull/12947
+[#12946]:https://github.com/gitextensions/gitextensions/pull/12946
+[#12945]:https://github.com/gitextensions/gitextensions/pull/12945
+[#12944]:https://github.com/gitextensions/gitextensions/pull/12944
+[#12943]:https://github.com/gitextensions/gitextensions/pull/12943
+[#12942]:https://github.com/gitextensions/gitextensions/pull/12942
+[#12941]:https://github.com/gitextensions/gitextensions/pull/12941
+[#12939]:https://github.com/gitextensions/gitextensions/pull/12939
+[#12938]:https://github.com/gitextensions/gitextensions/pull/12938
+[#12937]:https://github.com/gitextensions/gitextensions/pull/12937
+[#12936]:https://github.com/gitextensions/gitextensions/pull/12936
+[#12934]:https://github.com/gitextensions/gitextensions/pull/12934
+[#12933]:https://github.com/gitextensions/gitextensions/pull/12933
+[#12929]:https://github.com/gitextensions/gitextensions/pull/12929
+[#12928]:https://github.com/gitextensions/gitextensions/pull/12928
+[#12927]:https://github.com/gitextensions/gitextensions/pull/12927
+[#12922]:https://github.com/gitextensions/gitextensions/pull/12922
+[#12921]:https://github.com/gitextensions/gitextensions/pull/12921
+[#12920]:https://github.com/gitextensions/gitextensions/pull/12920
+[#12919]:https://github.com/gitextensions/gitextensions/pull/12919
+[#12915]:https://github.com/gitextensions/gitextensions/pull/12915
+[#12910]:https://github.com/gitextensions/gitextensions/pull/12910
+[#12909]:https://github.com/gitextensions/gitextensions/pull/12909
+[#12908]:https://github.com/gitextensions/gitextensions/pull/12908
+[#12895]:https://github.com/gitextensions/gitextensions/pull/12895
+[#12894]:https://github.com/gitextensions/gitextensions/pull/12894
+[#12893]:https://github.com/gitextensions/gitextensions/pull/12893
+[#12892]:https://github.com/gitextensions/gitextensions/pull/12892
+[#12890]:https://github.com/gitextensions/gitextensions/pull/12890
+[#12877]:https://github.com/gitextensions/gitextensions/pull/12877
+[#12875]:https://github.com/gitextensions/gitextensions/pull/12875
+[#12874]:https://github.com/gitextensions/gitextensions/pull/12874
+[#12872]:https://github.com/gitextensions/gitextensions/pull/12872
+[#12871]:https://github.com/gitextensions/gitextensions/pull/12871
+[#12869]:https://github.com/gitextensions/gitextensions/pull/12869
+[#12864]:https://github.com/gitextensions/gitextensions/pull/12864
+[#12863]:https://github.com/gitextensions/gitextensions/pull/12863
+[#12861]:https://github.com/gitextensions/gitextensions/pull/12861
+[#12860]:https://github.com/gitextensions/gitextensions/pull/12860
+[#12859]:https://github.com/gitextensions/gitextensions/pull/12859
+[#12858]:https://github.com/gitextensions/gitextensions/pull/12858
+[#12852]:https://github.com/gitextensions/gitextensions/pull/12852
+[#12850]:https://github.com/gitextensions/gitextensions/pull/12850
+[#12841]:https://github.com/gitextensions/gitextensions/pull/12841
+[#12840]:https://github.com/gitextensions/gitextensions/pull/12840
+[#12839]:https://github.com/gitextensions/gitextensions/pull/12839
+[#12837]:https://github.com/gitextensions/gitextensions/pull/12837
+[#12827]:https://github.com/gitextensions/gitextensions/pull/12827
+[#12818]:https://github.com/gitextensions/gitextensions/pull/12818
+[#12817]:https://github.com/gitextensions/gitextensions/pull/12817
+[#12815]:https://github.com/gitextensions/gitextensions/pull/12815
+[#12811]:https://github.com/gitextensions/gitextensions/pull/12811
+[#12810]:https://github.com/gitextensions/gitextensions/pull/12810
+[#12806]:https://github.com/gitextensions/gitextensions/pull/12806
+[#12805]:https://github.com/gitextensions/gitextensions/pull/12805
+[#12780]:https://github.com/gitextensions/gitextensions/pull/12780
+[#12778]:https://github.com/gitextensions/gitextensions/pull/12778
+[#12772]:https://github.com/gitextensions/gitextensions/pull/12772
+[#12768]:https://github.com/gitextensions/gitextensions/pull/12768
+[#12764]:https://github.com/gitextensions/gitextensions/pull/12764
+[#12763]:https://github.com/gitextensions/gitextensions/pull/12763
+[#12762]:https://github.com/gitextensions/gitextensions/pull/12762
+[#12761]:https://github.com/gitextensions/gitextensions/pull/12761
+[#12759]:https://github.com/gitextensions/gitextensions/pull/12759
+[#12758]:https://github.com/gitextensions/gitextensions/pull/12758
+[#12757]:https://github.com/gitextensions/gitextensions/pull/12757
+[#12750]:https://github.com/gitextensions/gitextensions/pull/12750
+[#12749]:https://github.com/gitextensions/gitextensions/pull/12749
+[#12745]:https://github.com/gitextensions/gitextensions/pull/12745
+[#12740]:https://github.com/gitextensions/gitextensions/pull/12740
+[#12735]:https://github.com/gitextensions/gitextensions/pull/12735
+[#12734]:https://github.com/gitextensions/gitextensions/pull/12734
+[#12733]:https://github.com/gitextensions/gitextensions/pull/12733
+[#12731]:https://github.com/gitextensions/gitextensions/pull/12731
+[#12730]:https://github.com/gitextensions/gitextensions/pull/12730
+[#12723]:https://github.com/gitextensions/gitextensions/pull/12723
+[#12722]:https://github.com/gitextensions/gitextensions/pull/12722
+[#12718]:https://github.com/gitextensions/gitextensions/pull/12718
+[#12717]:https://github.com/gitextensions/gitextensions/pull/12717
+[#12705]:https://github.com/gitextensions/gitextensions/pull/12705
+[#12703]:https://github.com/gitextensions/gitextensions/pull/12703
+[#12660]:https://github.com/gitextensions/gitextensions/pull/12660
+[#12659]:https://github.com/gitextensions/gitextensions/pull/12659
+[#12647]:https://github.com/gitextensions/gitextensions/pull/12647
+[#12596]:https://github.com/gitextensions/gitextensions/pull/12596
+[#12515]:https://github.com/gitextensions/gitextensions/pull/12515
+[#12478]:https://github.com/gitextensions/gitextensions/pull/12478
+[#12367]:https://github.com/gitextensions/gitextensions/pull/12367
+
+
 ### Version v6.0.5 (28 Nov 2025)
 
 #### Changes:

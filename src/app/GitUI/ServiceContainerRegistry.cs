@@ -4,9 +4,13 @@ using GitCommands.UserRepositoryHistory;
 using GitExtensions.Extensibility.Git;
 using GitExtUtils;
 using GitUI.CommandsDialogs;
+using GitUI.ConsoleEmulation;
+using GitUI.ConsoleEmulation.ConEmu;
+using GitUI.ConsoleEmulation.Mintty;
 using GitUI.Hotkey;
 using GitUI.Models;
 using GitUI.ScriptsEngine;
+using GitUI.Shells;
 using ResourceManager;
 
 namespace GitUI;
@@ -18,7 +22,7 @@ public static class ServiceContainerRegistry
         ScriptsManager scriptsManager = new();
         HotkeySettingsManager hotkeySettingsManager = new(scriptsManager);
 
-        OutputHistoryModel outputHistoryModel = new(AppSettings.OutputHistoryDepth.Value);
+        OutputHistoryModel outputHistoryModel = new(AppSettings.OutputHistoryDepth);
         serviceContainer.GetRequiredService<ISubscribableTraceListener>().TraceReceived += (in string message) =>
         {
             // In release builds, all Trace.Write* output is recorded.
@@ -42,10 +46,20 @@ public static class ServiceContainerRegistry
         serviceContainer.AddService<IOutputHistoryProvider>(outputHistoryModel);
         serviceContainer.AddService<IOutputHistoryRecorder>(outputHistoryModel);
 
-        RepositoryCurrentBranchNameProvider repositoryCurrentBranchNameProvider = new(serviceContainer.GetRequiredService<IGitExecutorProvider>());
+        IRepositoryCurrentBranchNameCache branchNameCache = new RepositoryCurrentBranchNameCache(new RepositoryCurrentBranchNameProvider(serviceContainer.GetRequiredService<IGitExecutorProvider>()));
         InvalidRepositoryRemover invalidRepositoryRemover = new();
-        serviceContainer.AddService<IRepositoryCurrentBranchNameProvider>(repositoryCurrentBranchNameProvider);
+        serviceContainer.AddService<IRepositoryCurrentBranchNameCache>(branchNameCache);
         serviceContainer.AddService<IInvalidRepositoryRemover>(invalidRepositoryRemover);
-        serviceContainer.AddService<IRepositoryHistoryUIService>(new RepositoryHistoryUIService(serviceContainer.GetRequiredService<IGitExecutorProvider>(), repositoryCurrentBranchNameProvider, invalidRepositoryRemover));
+        serviceContainer.AddService<IRepositoryHistoryUIService>(new RepositoryHistoryUIService(serviceContainer.GetRequiredService<IGitExecutorProvider>(), branchNameCache, invalidRepositoryRemover));
+
+        serviceContainer.AddService<IShellProvider>(new ShellProvider());
+
+        serviceContainer.AddService<IConsoleEmulatorsRegistry>(
+            new ConsoleEmulatorsRegistry(
+                consoleEmulators: [new ConEmuConsoleEmulator(serviceContainer.GetRequiredService<IShellProvider>()), new MinttyConsoleEmulator()],
+                useConsoleEmulation: AppSettings.UseConsoleEmulatorForCommands,
+                consoleEmulatorName: AppSettings.ConsoleEmulatorName,
+                consoleEmulatorTheme: AppSettings.ConEmuStyle,
+                consoleFont: () => AppSettings.ConEmuConsoleFont));
     }
 }

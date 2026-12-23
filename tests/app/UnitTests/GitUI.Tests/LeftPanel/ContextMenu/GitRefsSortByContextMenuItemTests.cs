@@ -8,11 +8,10 @@ namespace GitUITests.UserControls;
 
 [SetCulture("en-US")]
 [SetUICulture("en-US")]
-[TestFixture]
 public class GitRefsSortByContextMenuItemTests
 {
-    private Action _onSortOrderChanged;
-    private GitRefsSortByContextMenuItem _itemUnderTest;
+    private Action _onSortOrderChanged = null!;
+    private GitRefsSortByContextMenuItem _itemUnderTest = null!;
 
     [SetUp]
     public void Setup()
@@ -21,11 +20,17 @@ public class GitRefsSortByContextMenuItemTests
         _itemUnderTest = new GitRefsSortByContextMenuItem(_onSortOrderChanged);
     }
 
+    [TearDown]
+    public void TearDown()
+    {
+        _itemUnderTest.Dispose();
+    }
+
     [Test]
     public void Should_show_all_sort_options()
     {
-        ClassicAssert.IsTrue(_itemUnderTest.HasDropDownItems);
-        ClassicAssert.AreEqual(EnumHelper.GetValues<GitRefsSortBy>().Length, _itemUnderTest.DropDownItems.Count);
+        _itemUnderTest.HasDropDownItems.Should().BeTrue();
+        _itemUnderTest.DropDownItems.Count.Should().Be(EnumHelper.GetValues<GitRefsSortBy>().Length);
     }
 
     private static IEnumerable<TestCaseData> SortOrderOptions
@@ -45,7 +50,7 @@ public class GitRefsSortByContextMenuItemTests
         GitRefsSortBy original = AppSettings.RefsSortBy;
         try
         {
-            AppSettings.RefsSortBy = order;
+            AppSettings.RefsSortBy.Value = order;
 
             // invoke the requery method to reselect the proper sub item
             _itemUnderTest.GetTestAccessor().RaiseDropDownOpening();
@@ -54,7 +59,7 @@ public class GitRefsSortByContextMenuItemTests
         }
         finally
         {
-            AppSettings.RefsSortBy = original;
+            AppSettings.RefsSortBy.Value = original;
         }
     }
 
@@ -65,7 +70,7 @@ public class GitRefsSortByContextMenuItemTests
         try
         {
             // Reset to the default
-            AppSettings.RefsSortBy = GitRefsSortBy.Default;
+            AppSettings.RefsSortBy.Value = GitRefsSortBy.Default;
 
             foreach (ToolStripMenuItem item in _itemUnderTest.DropDownItems.Cast<ToolStripMenuItem>())
             {
@@ -76,18 +81,18 @@ public class GitRefsSortByContextMenuItemTests
         }
         finally
         {
-            AppSettings.RefsSortBy = original;
+            AppSettings.RefsSortBy.Value = original;
         }
     }
 
     private void AssertOnlyCheckedItemIs(GitRefsSortBy sortType)
     {
-        ToolStripMenuItem matchingSubItem = _itemUnderTest.DropDownItems.Cast<ToolStripMenuItem>().Single(i => i.Tag.Equals(sortType));
-        ClassicAssert.IsTrue(matchingSubItem.Checked);
+        ToolStripMenuItem matchingSubItem = _itemUnderTest.DropDownItems.Cast<ToolStripMenuItem>().Single(i => i!.Tag!.Equals(sortType));
+        matchingSubItem.Checked.Should().BeTrue();
 
         foreach (ToolStripMenuItem otherItem in _itemUnderTest.DropDownItems.Cast<ToolStripMenuItem>().Except(new[] { matchingSubItem }))
         {
-            ClassicAssert.IsFalse(otherItem.Checked);
+            otherItem.Checked.Should().BeFalse();
         }
     }
 }
